@@ -1,7 +1,12 @@
-name: Dwrt G100S-17N3 512M (initramfs)
+name: Dwrt G100S-17N3 512M
 
 'on':
   workflow_dispatch:
+    inputs:
+      sysupgrade:
+        description: Also build experimental sysupgrade (512M NAND, 464 MiB UBI, compat 2.0 only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,6 +44,22 @@ jobs:
             python3-pyelftools python3-setuptools re2c rsync scons squashfs-tools subversion \
             swig texinfo u-boot-tools unzip wget xmlto xsltproc xxd xz-utils zlib1g-dev zstd
 
+      - name: Opt in to the existing G100S NAND sysupgrade recipe
+        if: inputs.sysupgrade
+        run: |
+          # Only change this runner's copy. Fail if the upstream profile changes.
+          python3 - <<'PY'
+          from pathlib import Path
+          board = Path('target/linux/zte/image/boards/community/zte_g100s-17n3.mk')
+          data = board.read_text()
+          for line in ('define Device/zte_g100s-17n3', '  $(Device/zte-xgpon-onu-nand-ubi)',
+                       '  DEVICE_COMPAT_VERSION := 2.0', '  KERNEL_SIZE := 15360k', '  IMAGES :='):
+              if data.splitlines().count(line) != 1:
+                  raise SystemExit(f'Unexpected G100S profile: {line}')
+          board.write_text(data.replace('  IMAGES :=\n', '  IMAGES := sysupgrade.bin\n'))
+          PY
+          git diff -- target/linux/zte/image/boards/community/zte_g100s-17n3.mk
+
       - name: Install pinned feeds and select G100S-17N3
         run: |
           ./scripts/feeds update -a || ./scripts/feeds update -a
@@ -51,6 +72,8 @@ jobs:
           make defconfig
           grep -Fx 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_g100s-17n3=y' .config
           grep -Fx 'CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config
+          grep -Fx 'CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE=y' .config
+          grep -Fx 'CONFIG_TARGET_ROOTFS_SQUASHFS=y' .config
           grep -Fx 'CONFIG_PACKAGE_zte-pon-tools=y' .config
 
       - name: Download sources
@@ -79,15 +102,48 @@ jobs:
           for file in *.manifest *.buildinfo; do
             if [[ -f "$file" ]]; then cp "$file" "$dest/"; fi
           done
-          cd "$dest"
+
+      - name: Check sysupgrade metadata, raw kernel and SquashFS
+        if: inputs.sysupgrade
+        run: |
+          dest="$GITHUB_WORKSPACE/output"
+          cd bin/targets/zte/zx279133
+          files=( *-zte_g100s-17n3-squashfs-sysupgrade.bin )
+          [[ ${#files[@]} -eq 1 && -s "${files[0]}" ]]
+          bin="${files[0]}"
+          "$GITHUB_WORKSPACE/staging_dir/host/bin/fwtool" -i "$dest/metadata.json" "$bin"
+          jq -e '.compat_version == "2.0" and .version.target == "zte/zx279133"
+                 and .version.board == "zte_g100s-17n3"
+                 and (.new_supported_devices | index("zte,g100s-17n3") != null)
+                 and (.new_supported_devices - ["zte,g100s-17n3","zte,zxen-g100s-17n3"] == [])' "$dest/metadata.json"
+          board=sysupgrade-zte_g100s-17n3
+          [[ "$(tar -xOf "$bin" "$board/CONTROL")" == "BOARD=zte_g100s-17n3" ]]
+          kernel="$RUNNER_TEMP/kernel.itb"
+          tar -xOf "$bin" "$board/kernel" > "$kernel"
+          tar -xOf "$bin" "$board/root" > "$RUNNER_TEMP/root.squashfs"
+          [[ -s "$kernel" && $(stat -c %s "$kernel") -le 15728640 ]]
+          unsquashfs -s "$RUNNER_TEMP/root.squashfs"
+          dumpimage -l "$kernel" | tee "$dest/sysupgrade-fit.txt"
+          [[ "$(fdtget "$kernel" /configurations default)" == config-1 ]]
+          fdt=$(fdtget "$kernel" /configurations/config-1 fdt)
+          fdtget "$kernel" /configurations/config-1 kernel
+          if fdtget "$kernel" /configurations/config-1 ramdisk 2>/dev/null; then exit 1; fi
+          fdtget -t bu "$kernel" "/images/$fdt" data | \
+            python3 -c 'import sys; sys.stdout.buffer.write(bytes(map(int, sys.stdin.read().split())))' | cmp - "$RUNNER_TEMP/board.dtb"
+          cp "$bin" "$dest/"
+          echo 'Experimental sysupgrade for 464 MiB UBI only. No FerroOS release signature or hardware boot test.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify checksums
+        run: |
+          cd output
           sha256sum * > SHA256SUMS
           sha256sum -c SHA256SUMS
-          echo 'G100S-17N3 512M — RAM boot only. Do not use sysupgrade.' >> "$GITHUB_STEP_SUMMARY"
-          grep -F "$fit" SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+          echo 'The .itb is for RAM boot only. Never upload it as a sysupgrade.' >> "$GITHUB_STEP_SUMMARY"
+          grep -E '\.(itb|bin)$' SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Dwrt-G100S-17N3-512M-initramfs-${{ github.run_number }}
+          name: Dwrt-G100S-17N3-512M-${{ inputs.sysupgrade && 'experimental' || 'initramfs' }}-${{ github.run_number }}
           path: output/
           if-no-files-found: error
           retention-days: 14

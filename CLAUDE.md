@@ -10,6 +10,7 @@ Dwrt 是 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的下游 fork。ZWRT 基
 - `dwrt-g100s.yml` 在 runner 里临时把 `zte_g100s-17n3.mk` 的 `IMAGES :=` 改成 `sysupgrade.bin`，并逐行校验该 profile 的几个字段。仓库里的 `.mk` 仍是仅内存版；修改这个文件时要同步检查该 workflow。
 
 - `dwrt/` 是本仓库自己的定制：`g100s-17n3.config` 设置固件名称和额外软件包，`files/` 覆盖到固件根文件系统。两者都由 `dwrt-g100s.yml` 使用，配置中未生效的行会让编译失败。不要改名为 `configs/`，CI 门禁会拒绝。
+- 新生成的 Wi-Fi 默认关闭并以固件名命名：`dwrt-g100s.yml` 编译时修改 runner 中的 `mac80211.uc`，仓库文件不变。
 - OTA 使用 `fwupdate`：读取本仓库 Releases 中的 Latest 正式版，按 `.bin` 文件名末尾的 `r<提交数>-<哈希>` 与 `DISTRIB_REVISION` 比较新旧。因此不要改这个命名，也不要改写 `next` 的历史。每晚发布的是预发布版，不会触发 OTA；真机测试后手动转为正式版才会推送。
 - 日常改动在 `dev` 分支进行，再通过 PR 合并到 `next`。`dev` 不编译固件；合并到 `next` 后由 `dwrt-g100s.yml` 自动编译。固件只用 GitHub Actions 编译，不在本地编译。
 

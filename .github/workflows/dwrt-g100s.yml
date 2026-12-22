@@ -127,6 +127,18 @@ jobs:
           if [[ "$bad" != 0 ]]; then exit 1; fi
           grep -Eq '^CONFIG_VERSION_DIST="[A-Za-z0-9-]+"$' .config
           grep -Eq '^CONFIG_VERSION_NUMBER="[0-9]+\.[0-9]+\.[0-9]+"$' .config
+          # New Wi-Fi networks start disabled and carry the firmware name: there is no
+          # password on first boot. Changed at the generator, so they are never on air.
+          dist=$(sed -n 's/^CONFIG_VERSION_DIST="\(.*\)"$/\1/p' .config)
+          wifi=package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc
+          [[ $(grep -Fc 'let default_ssid = `ZWRT-' "$wifi") == 1 && $(grep -Fxc "set \${si}.disabled='0'" "$wifi") == 1 ]] || {
+            echo "::error file=$wifi::Wi-Fi defaults changed upstream"
+            exit 1
+          }
+          sed -i -e "s/let default_ssid = \`ZWRT-/let default_ssid = \`$dist-/" \
+                 -e "s/^\(set \\\${si}\.disabled=\)'0'\$/\1'1'/" "$wifi"
+          git diff -- "$wifi"
+          [[ $(git diff --numstat -- "$wifi" | cut -f1) == 2 ]]
           grep -Fx 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_g100s-17n3=y' .config
           grep -Fx 'CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config
           grep -Fx 'CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE=y' .config

@@ -12,6 +12,13 @@ name: Dwrt G100S-17N3 512M
     outputs:
       artifact:
         value: ${{ jobs.build.outputs.artifact }}
+  # Merges from dev. The daily sync pushes with GITHUB_TOKEN, which never triggers this.
+  push:
+    branches:
+      - next
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   workflow_dispatch:
     inputs:
       sysupgrade:
@@ -28,8 +35,11 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref != 'refs/heads/dev'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    env:
+      SYSUPGRADE: ${{ github.event_name == 'push' || inputs.sysupgrade }}
     outputs:
       artifact: ${{ steps.bundle.outputs.name }}
     defaults:
@@ -65,7 +75,7 @@ jobs:
             swig texinfo u-boot-tools unzip wget xmlto xsltproc xxd xz-utils zlib1g-dev zstd
 
       - name: Opt in to the existing G100S NAND sysupgrade recipe
-        if: inputs.sysupgrade
+        if: env.SYSUPGRADE == 'true'
         run: |
           # Only change this runner's copy. Fail if the upstream profile changes.
           python3 - <<'PY'
@@ -89,7 +99,26 @@ jobs:
           CONFIG_TARGET_zte_zx279133=y
           CONFIG_TARGET_zte_zx279133_DEVICE_zte_g100s-17n3=y
           EOF
+          cat dwrt/g100s-17n3.config >> .config
+          mkdir -p files
+          cp -a dwrt/files/. files/
           make defconfig
+          # defconfig silently drops unknown or unmet options, so compare the result.
+          bad=0
+          while IFS= read -r line; do
+            case "$line" in
+              CONFIG_*=*) grep -Fxq -- "$line" .config && continue ;;
+              '# CONFIG_'*' is not set')
+                opt="${line#\# }"
+                opt="${opt% is not set}"
+                grep -Eq "^${opt}=(y|m)$" .config || continue ;;
+              *) continue ;;
+            esac
+            echo "::error file=dwrt/g100s-17n3.config::Not applied: $line"
+            bad=1
+          done < dwrt/g100s-17n3.config
+          if [[ "$bad" != 0 ]]; then exit 1; fi
+          grep -Eq '^CONFIG_VERSION_DIST="[A-Za-z0-9-]+"$' .config
           grep -Fx 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_g100s-17n3=y' .config
           grep -Fx 'CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config
           grep -Fx 'CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE=y' .config
@@ -124,7 +153,7 @@ jobs:
           done
 
       - name: Check sysupgrade metadata, raw kernel and SquashFS
-        if: inputs.sysupgrade
+        if: env.SYSUPGRADE == 'true'
         run: |
           dest="$GITHUB_WORKSPACE/output"
           cd bin/targets/zte/zx279133
@@ -164,7 +193,7 @@ jobs:
       - name: Name the firmware bundle
         id: bundle
         run: |
-          echo "name=Dwrt-G100S-17N3-512M-${{ inputs.sysupgrade && 'experimental' || 'initramfs' }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+          echo "name=Dwrt-G100S-17N3-512M-${{ env.SYSUPGRADE == 'true' && 'experimental' || 'initramfs' }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

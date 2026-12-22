@@ -37,7 +37,7 @@ return view.extend({
 
 		var errEl = E('div', { 'class': 'alert-message danger', 'style': 'display:none;margin-bottom:10px;' });
 
-		ui.showModal('从光猫节点详情 — ' + (onu.alias || onu.sn), [
+		ui.showModal('从光猫节点详情 — ' + (onu.display_name || onu.alias || onu.sn), [
 			E('div', { 'class': 'zfttr-modal' }, [
 				errEl,
 				E('div', { 'class': 'zfttr-form' }, [
@@ -61,7 +61,7 @@ return view.extend({
 						'click': function() {
 							api.confirmModal(
 								'重测距 / 重启从光猫',
-								'确认对从光猫 [' + (onu.alias || onu.sn) + '] 执行重测距/重启？该房间网络将短暂中断。',
+								'确认对从光猫 [' + (onu.display_name || onu.alias || onu.sn) + '] 执行重测距/重启？该房间网络将短暂中断。',
 								'重测距/重启',
 								function() {
 									self.busy = true;
@@ -131,8 +131,8 @@ return view.extend({
 			var tone = o.blocked ? 'err' : (o.online ? 'ok' : 'muted');
 			return E('tr', {}, [
 				E('td', {}, o.onu_id >= 0 ? ('#' + o.onu_id) : '-'),
-				E('td', {}, E('strong', {}, o.alias || o.sn)),
-				E('td', { 'style': 'font-family:var(--zfttr-mono);' }, o.sn),
+				E('td', {}, E('strong', {}, [ o.display_name || o.alias || o.sn ])),
+				E('td', { 'style': 'font-family:var(--zfttr-mono);' }, [ o.sn || '' ]),
 				E('td', {}, o.model || '-'),
 				E('td', {}, api.pill(tone, o.state)),
 				E('td', {}, o.online ? (o.distance_m.toFixed(1) + ' m') : '-'),

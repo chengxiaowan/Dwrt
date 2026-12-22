@@ -4,7 +4,7 @@
 
 [简体中文](README.md) | **English**
 
-Open-source [ImmortalWrt](https://github.com/immortalwrt/immortalwrt) (`openwrt-25.12`, Linux `7.3.9`) firmware for ZTE **ZX279133 / ZX279132 / ZX279131** routers and 10G PON optical gateways.
+Open-source [ImmortalWrt](https://github.com/immortalwrt/immortalwrt) (`openwrt-25.12`, Linux `7.3.10`) firmware for ZTE **ZX279133 / ZX279132 / ZX279131** routers and 10G PON optical gateways.
 
 ZWRT replaces vendor legacy kernels and closed-source binary modules with a clean, fully open-source software stack — giving you standard OpenWrt configuration and package compatibility while keeping full NPU hardware packet acceleration, native 10G fiber access, and hardware-offloaded Wi-Fi.
 
@@ -27,10 +27,10 @@ Contents: [Features](#features) · [Supported Devices](#supported-devices) · [Q
 
 ## Supported Devices
 
-The `next` branch currently supports **30 board profiles**. Check the **Status** and **Flashing Method** columns before building or flashing:
+The `next` branch currently supports **31 board profiles**. Check the **Status** and **Flashing Method** columns before building or flashing:
 
 - <kbd>🟢 Verified</kbd> **(12 boards)**: Ready for daily persistent flash use. Configuration survives power cycles, and core Ethernet, PON (or DSA switch), and Wi-Fi paths are tested on real hardware.
-- <kbd>🟡 Partial</kbd> **(4 boards)**: Persistent boot or primary functions work on hardware, with specific peripherals still under repair or extra build requirements noted inline.
+- <kbd>🟡 Partial</kbd> **(5 boards)**: Persistent boot or primary functions work on hardware, with specific peripherals still under repair or extra build requirements noted inline.
 - <kbd>🔵 Testing</kbd> **(7 boards)**: Builds a flashable `sysupgrade.bin` based on verified OEM partition layouts and hardware dumps; community test reports are welcome.
 - <kbd>🧪 RAM-only</kbd> **(7 boards)**: Persistent flashing is intentionally disabled (`IMAGES :=`) for safety. Only `initramfs.itb` is built for temporary UART + TFTP boot in RAM; power-cycling returns cleanly to stock firmware.
 
@@ -38,13 +38,15 @@ The `next` branch currently supports **30 board profiles**. Check the **Status**
 > 1. Analog **telephone ports (POTS / VoIP) are not supported** on any model.
 > 2. Most PON ONUs require opening the case and connecting a **3.3V UART-TTL adapter** (`TX`/`RX`/`GND` only — **never connect `VCC`**, and never erase factory calibration partitions) for the initial install. Read **[`docs/flashing/README.en.md` (Flashing Safety Rules & Partition Schemes)](docs/flashing/README.en.md)** before flashing.
 
-### 1. Ethernet & Wi-Fi 7 Routers (3 Boards, No Fiber PON Port)
+### 1. Ethernet & Wi-Fi 7 Routers (4 Boards, No Fiber PON Port)
 
 | Model | Target Profile | SoC / RAM / Flash | Network & Wireless Hardware | Status & Notes | Artifacts & Flashing |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **ZTE ZXSLC SR1010** | `zte_zxslc-sr1010` | ZX279133 (2-core)<br>512M / 128M SPI-NAND | 5× 2.5G ports (`RTL8372N`) + USB | <kbd>🟢 Verified</kbd><br>Keeps stock dual-firmware slots; can switch back to stock firmware | `sysupgrade.bin` + `initramfs.itb`<br>[Dual-slot guide](docs/flashing/ttl-flash-sr1010.md) |
 | **ZTE ZXSLC SR1010 Max** | `zte_zxslc-sr1010-max` | ZX279133 (2-core)<br>512M / 128M SPI-NAND | 5× 2.5G ports (`RTL8372N`) + USB | <kbd>🟢 Verified</kbd><br>Merged single-slot layout with 106M UBI storage (no stock fallback slot) | `sysupgrade.bin` + `initramfs.itb`<br>[Single-slot guide](docs/flashing/ttl-flash-sr1010.md) |
 | **ZTE ZXSLC SR7420**<br>*(BE7200 MAX)* | `zte_zxslc-sr7420` | ZX279133 (2-core)<br>1G / 256M SPI-NAND | 1× 10G SFP+ + 4× 2.5G + USB 3.0 + **Wi-Fi 7** (`2× QCN6224` MLO) + RGB LEDs | <kbd>🟡 Partial</kbd><br>Dual-slot rollback, 10G SFP+, and Wi-Fi 7 AP/MLO verified; **requires external boot blobs when building**, 2.5G max throughput untested | `sysupgrade.bin` (with external blobs)<br>[CLI flash guide](docs/flashing/ttl-flash-sr7420.md) · [Notes](docs/flashing/sr7420.md) |
+
+| **ZTE ZXHN Z500** | `zte_zxhn-z500` (`zx279128`) | ZX279128S (2-core A9)<br>128M / 128M SPI-NAND | 3× 1G ports (PPE) + MT7613BE / MT7603E | <kbd>🟡 Partial</kbd><br>Standalone `zx279128` target; wired NAT, PPE flow offload, and single-file `sysupgrade.bin` verified; Wi-Fi drivers built, untested | `sysupgrade.bin` + `initramfs.uImage`<br>[TTL/TFTP flashing guide](docs/flashing/ttl-flash-zxhn-z500.md) |
 
 ### 2. Wired 10G PON ONUs (10 Boards, No Wi-Fi)
 
@@ -72,6 +74,7 @@ The `next` branch currently supports **30 board profiles**. Check the **Status**
 | **ZTE ZXHN F7615MV30**<br>*(CMCC `vid=83`)* | `zte_f7615mv30` | ZX279133 (2-core)<br>512M / 256M SPI-NAND | 10G XG-PON + 1× 2.5G (`RTL8221B`) + 3× 1G + Dual USB + **Wi-Fi 6** (`MT7916`) | <kbd>🟢 Verified</kbd><br>Persistent cold boot, live fiber XG-PON O5 registration, 2.5G/1G ports, Wi-Fi 6, and Dual USB all verified | `sysupgrade.bin` + `initramfs.itb`<br>[Flashing overview](docs/flashing/README.en.md) |
 | **ZTE ZXHN G7715V5**<br>*(CMCC Wi-Fi 7 FTTR)* | `zte_g7715v5` | ZX279133 (2-core)<br>512M / 256M SPI-NAND | 10G PON + 1× 2.5G (`ZX279201`+`RTL8221B`) + 3× 1G + Dual USB + **Wi-Fi 7** (`QCN9224`) | <kbd>🟡 Partial</kbd><br>Persistent flash, XG-PON PPPoE, and Dual USB work; **`QCN9224` Wi-Fi 7 AP and downlink FTTR are currently broken / WIP** | `sysupgrade.bin` + `initramfs.itb`<br>[TTL guide](docs/flashing/ttl-flash-g7715v5.md) |
 | **ZTE ZXHN HX5-FM1Pro**<br>*(CMCC FTTR `vid=155`)* | `zte_hx5_fm1pro` | **ZX279132 (4-core)**<br>512M / 256M SPI-NAND | Adaptive 10G PON + 1× 2.5G (`RTL8221B`) + 3× 1G + Dual USB + **Wi-Fi 6** (`MT7916`) | <kbd>🟡 Partial</kbd><br>10G-EPON cold boot, Wi-Fi power rails, and `40M+192M` layout verified; stock signed bootloader requires BootWeb or an unsigned-FIT loader | `sysupgrade.bin` + `initramfs.itb`<br>[Flashing overview](docs/flashing/README.en.md) |
+| **CMDC HX5-FM1Pro**<br>*(CMCC FTTR `vid=155` · Syzygy)* | `cmdc_hx5-fm1pro` | **ZX279132 (4-core)**<br>512M / 256M SPI-NAND | Adaptive 10G PON + 1× 2.5G (`RTL8221B`) + 3× 1G + Dual USB + **Wi-Fi 6** (`MT7916`) | <kbd>🟢 Verified</kbd><br>Syzygy M6.17-OPEN (`prod-single-104`) cold boot, warm reboot, Wi-Fi 6, Dual USB, and LAN LEDs verified | `sysupgrade.bin` + `initramfs.itb`<br>[Syzygy guide](docs/flashing/ttl-flash-g7615.md) |
 | **ZTE ZXHN G7615**<br>*(CU `vid=57` / CT `vid=141`)* | `zte_g7615` | **ZX279132 (4-core)**<br>512M / 256M SPI-NAND | Adaptive 10G PON + 1× 2.5G (`RTL8221B`) + 3× 1G + Dual USB + **Wi-Fi 6** (`MT7916`) | <kbd>🔵 Testing</kbd><br>Uses Syzygy dual-UBI layout (TFTP RAM-boots on stock U-Boot; persistent flash requires installing Syzygy U-Boot first) | `sysupgrade.bin` + `initramfs.itb`<br>[TTL & boot guide](docs/flashing/ttl-flash-g7615.md) |
 | **ZTE ZXHN G7615V2**<br>*(CU FTTR `vid=77`)* | `zte_g7615v2` | ZX279133 (2-core)<br>512M / 256M SPI-NAND | Adaptive 10G PON + 1× 2.5G (`ZX279201`+`RTL8226B`) + 3× 1G + Dual USB + **Wi-Fi 6** + `zte-fttrd` | <kbd>🔵 Testing</kbd><br>TTL flash with U-Boot env change (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb`<br>[TTL guide](docs/flashing/ttl-flash-g7615v2.md) |
 | **ZTE ZXHN F7615UV3b**<br>*(CU FTTR `vid=63`)* | `zte_f7615uv3b` | ZX279133 (2-core)<br>512M / 256M SPI-NAND | Adaptive 10G PON + 1× 2.5G (`RTL8221B/8226B`) + 3× 1G + Dual USB + **Wi-Fi 6** (`MT7916`) | <kbd>🔵 Testing</kbd><br>TTL flash with U-Boot env change (downlink FTTR port unadapted) | `sysupgrade.bin` + `initramfs.itb`<br>[TTL guide](docs/flashing/ttl-flash-f7615uv3b.md) |

@@ -1,0 +1,10 @@
+#!/bin/sh
+# 默认主机名跟随固件名称；用户改过的主机名不动。
+. /etc/openwrt_release
+
+[ "$(uci -q get system.@system[0].hostname)" = "ZWRT" ] && [ -n "$DISTRIB_ID" ] && {
+	uci -q set "system.@system[0].hostname=$DISTRIB_ID"
+	uci -q commit system
+}
+
+exit 0

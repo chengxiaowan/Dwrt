@@ -120,9 +120,10 @@ jobs:
                   raise SystemExit('Invalid release file')
               if p.name not in fixed and p.suffix not in {'.manifest', '.buildinfo', '.bin', '.itb'}:
                   raise SystemExit('Unexpected asset')
-          for suffix, ext in [('-zte_g100s-17n3-initramfs.itb', '.itb'), ('-zte_g100s-17n3-squashfs-sysupgrade.bin', '.bin')]:
+          for pattern, ext in [(r'.+-zte_g100s-17n3-initramfs\.itb', '.itb'),
+                               (r'dwrt-\d+\.\d+\.\d+-g100s-17n3-r\d+-[0-9a-f]{10}\.bin', '.bin')]:
               files = [p for p in paths if p.suffix == ext]
-              if len(files) != 1 or not files[0].name.endswith(suffix) or not files[0].stat().st_size:
+              if len(files) != 1 or not re.fullmatch(pattern, files[0].name) or not files[0].stat().st_size:
                   raise SystemExit('Unexpected firmware set')
           expected = sorted(hashlib.sha256(p.read_bytes()).hexdigest() + '  ' + p.name
                             for p in paths if p.name != 'SHA256SUMS')
@@ -141,11 +142,15 @@ jobs:
         run: |
           set -euo pipefail
           tag="dwrt-g100s-${SOURCE:0:12}"
-          title="Dwrt G100S-17N3 512M · $(TZ=Asia/Shanghai date +%F) · ${SOURCE:0:12}"
+          image=$(basename firmware/dwrt-*.bin .bin)
+          version="${image#dwrt-}"
+          version="${version%%-*}"
+          title="Dwrt $version · G100S-17N3 512M · $(TZ=Asia/Shanghai date +%F) · ${SOURCE:0:12}"
           cat > notes.md <<EOF
           **实验版，仅适用于 G100S-17N3 512M，464 MiB UBI，compat 2.0。**
           已通过构建和文件校验，未做实机启动测试，无 FerroOS 发行签名。
-          - sysupgrade.bin 为实验性升级包。请先备份并确认救援条件。
+          - $image.bin 为实验性升级包。请先备份并确认救援条件。
+          - 预发布版不会推送 OTA。真机测试通过后，把本版本改为正式版（Latest），路由器才会收到更新。
           - initramfs.itb 仅供内存启动测试，不能用于网页升级。
           - SHA256SUMS 包含各文件的 SHA-256 校验值。
 

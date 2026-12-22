@@ -1,0 +1,7 @@
+config fwupdate 'main'
+	option auto_check '1'
+	option repo 'chengxiaowan/Dwrt'
+	# 固件下载加速前缀，例如 'https://ghfast.top/'
+	#option mirror ''
+	# curl 使用的 HTTP 代理，例如 'http://192.168.5.2:7890'
+	#option proxy ''

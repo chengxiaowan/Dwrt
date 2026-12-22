@@ -49,6 +49,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.source_ref || github.sha }}
+          # The commit count is the OTA version, so the full history is needed.
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Record the checked-out revision
         env:
@@ -56,6 +59,10 @@ jobs:
         run: |
           [[ "$(git rev-parse HEAD)" == "$EXPECTED" ]]
           echo "SOURCE_SHA=$EXPECTED" >> "$GITHUB_ENV"
+          # scripts/getver.sh takes DISTRIB_REVISION from this file; fwupdate compares it.
+          rev="r$(git rev-list --count HEAD)-$(git rev-parse --short=10 HEAD)"
+          echo "$rev" > version
+          echo "FW_REVISION=$rev" >> "$GITHUB_ENV"
 
       - name: Prepare build host
         run: |
@@ -119,6 +126,7 @@ jobs:
           done < dwrt/g100s-17n3.config
           if [[ "$bad" != 0 ]]; then exit 1; fi
           grep -Eq '^CONFIG_VERSION_DIST="[A-Za-z0-9-]+"$' .config
+          grep -Eq '^CONFIG_VERSION_NUMBER="[0-9]+\.[0-9]+\.[0-9]+"$' .config
           grep -Fx 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_g100s-17n3=y' .config
           grep -Fx 'CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config
           grep -Fx 'CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE=y' .config
@@ -161,7 +169,7 @@ jobs:
           [[ ${#files[@]} -eq 1 && -s "${files[0]}" ]]
           bin="${files[0]}"
           "$GITHUB_WORKSPACE/staging_dir/host/bin/fwtool" -i "$dest/metadata.json" "$bin"
-          jq -e '.compat_version == "2.0" and .version.target == "zte/zx279133"
+          jq -e --arg rev "$FW_REVISION" '.version.revision == $rev and .compat_version == "2.0" and .version.target == "zte/zx279133"
                  and .version.board == "zte_g100s-17n3"
                  and (.new_supported_devices | index("zte,g100s-17n3") != null)
                  and (.new_supported_devices - ["zte,g100s-17n3","zte,zxen-g100s-17n3"] == [])' "$dest/metadata.json"
@@ -179,7 +187,9 @@ jobs:
           if fdtget "$kernel" /configurations/config-1 ramdisk 2>/dev/null; then exit 1; fi
           fdtget -t bu "$kernel" "/images/$fdt" data | \
             python3 -c 'import sys; sys.stdout.buffer.write(bytes(map(int, sys.stdin.read().split())))' | cmp - "$RUNNER_TEMP/board.dtb"
-          cp "$bin" "$dest/"
+          # fwupdate recognises a release by the revision at the end of the image name.
+          ver=$(sed -n 's/^CONFIG_VERSION_NUMBER="\(.*\)"$/\1/p' "$GITHUB_WORKSPACE/.config")
+          cp "$bin" "$dest/dwrt-$ver-g100s-17n3-$FW_REVISION.bin"
           echo 'Experimental sysupgrade for 464 MiB UBI only. No FerroOS release signature or hardware boot test.' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify checksums

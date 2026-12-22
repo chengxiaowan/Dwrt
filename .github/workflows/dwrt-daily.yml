@@ -1,0 +1,167 @@
+name: Dwrt daily sync and release
+
+'on':
+  schedule:
+    # 19:00 UTC = 03:00 the following day in Asia/Shanghai.
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+    inputs:
+      check_only:
+        description: Preview the merge and release decision without pushing, building or publishing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dwrt-daily-next
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'chengxiaowan/Dwrt' && github.ref == 'refs/heads/next'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      source: ${{ steps.sync.outputs.source }}
+      upstream: ${{ steps.sync.outputs.upstream }}
+      publish: ${{ steps.sync.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: next
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Merge upstream next and check for an existing release
+        id: sync
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.check_only }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch --no-tags https://github.com/fxfall/ZWRT.git refs/heads/next
+          upstream=$(git rev-parse FETCH_HEAD)
+          base=$(git rev-parse HEAD)
+          echo "Upstream: $upstream | Dwrt: $base | Preview: $PREVIEW"
+          if ! git merge-base --is-ancestor "$upstream" HEAD; then
+            git merge --no-ff --no-commit "$upstream" || {
+              echo "::error::Cannot safely merge upstream. Resolve the conflict on next before retrying."
+              exit 1
+            }
+            # Retain Dwrt's own workflows. Never import new privileged jobs.
+            git restore --source=HEAD --staged --worktree -- .github/workflows
+            git commit -m "sync: fxfall/ZWRT next at ${upstream:0:12}"
+            if [[ "$PREVIEW" != true ]]; then
+              git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/next
+            fi
+          fi
+          source=$(git rev-parse HEAD)
+          tag="dwrt-g100s-${source:0:12}"
+          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$tag\" and .draft == false) | .tag_name")
+          publish=false
+          if [[ -z "$published" && "$PREVIEW" != true ]]; then publish=true; fi
+          printf 'source=%s\nupstream=%s\npublish=%s\n' "$source" "$upstream" "$publish" >> "$GITHUB_OUTPUT"
+          {
+            echo "### G100S-17N3 512M"
+            echo "Upstream: [${upstream:0:12}](https://github.com/fxfall/ZWRT/commit/$upstream)"
+            echo " | Candidate: $tag | Preview: $PREVIEW | Already published: ${published:-no}"
+            git log -10 --no-merges --format='    %h %s' "$base..$upstream"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: sync
+    if: needs.sync.outputs.publish == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/dwrt-g100s.yml
+    with:
+      source_ref: ${{ needs.sync.outputs.source }}
+      sysupgrade: true
+
+  release:
+    needs: [sync, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: firmware
+          digest-mismatch: error
+      - name: Verify the release files and source
+        shell: bash
+        working-directory: firmware
+        env:
+          SOURCE: ${{ needs.sync.outputs.source }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ && "$(cat revision.txt)" == "$SOURCE" ]]
+          # Only publish the two images and their build records. No build scripts run here.
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, re
+          paths = list(Path('.').iterdir())
+          names = {p.name for p in paths}
+          fixed = {'revision.txt', 'metadata.json', 'build.config', 'fit.txt', 'sysupgrade-fit.txt', 'SHA256SUMS'}
+          if not fixed <= names:
+              raise SystemExit('Missing build records')
+          for p in paths:
+              if p.is_symlink() or not p.is_file() or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]*', p.name):
+                  raise SystemExit('Invalid release file')
+              if p.name not in fixed and p.suffix not in {'.manifest', '.buildinfo', '.bin', '.itb'}:
+                  raise SystemExit('Unexpected asset')
+          for suffix, ext in [('-zte_g100s-17n3-initramfs.itb', '.itb'), ('-zte_g100s-17n3-squashfs-sysupgrade.bin', '.bin')]:
+              files = [p for p in paths if p.suffix == ext]
+              if len(files) != 1 or not files[0].name.endswith(suffix) or not files[0].stat().st_size:
+                  raise SystemExit('Unexpected firmware set')
+          expected = sorted(hashlib.sha256(p.read_bytes()).hexdigest() + '  ' + p.name
+                            for p in paths if p.name != 'SHA256SUMS')
+          if sorted(Path('SHA256SUMS').read_text().splitlines()) != expected:
+              raise SystemExit('Checksum mismatch')
+          PY
+          sha256sum -c SHA256SUMS
+
+      - name: Publish experimental firmware on GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE: ${{ needs.sync.outputs.source }}
+          UPSTREAM: ${{ needs.sync.outputs.upstream }}
+        run: |
+          set -euo pipefail
+          tag="dwrt-g100s-${SOURCE:0:12}"
+          title="Dwrt G100S-17N3 512M · $(TZ=Asia/Shanghai date +%F) · ${SOURCE:0:12}"
+          cat > notes.md <<EOF
+          **实验版，仅适用于 G100S-17N3 512M，464 MiB UBI，compat 2.0。**
+          已通过构建和文件校验，未做实机启动测试，无 FerroOS 发行签名。
+          - sysupgrade.bin 为实验性升级包。请先备份并确认救援条件。
+          - initramfs.itb 仅供内存启动测试，不能用于网页升级。
+          - SHA256SUMS 包含各文件的 SHA-256 校验值。
+
+          [Dwrt 源码](https://github.com/$GH_REPO/commit/$SOURCE) · [上游提交](https://github.com/fxfall/ZWRT/commit/$UPSTREAM) · [构建记录]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID)
+          EOF
+          # A failed upload may leave our draft behind. Never overwrite a published release.
+          state=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$tag\") | [.draft,.target_commitish] | @tsv")
+          if [[ -z "$state" ]]; then
+            gh release create "$tag" --target "$SOURCE" --title "$title" --notes-file notes.md \
+              --prerelease --latest=false firmware/*
+          elif [[ "$state" == $'true\t'"$SOURCE" ]]; then
+            gh release upload "$tag" --clobber firmware/*
+            gh release edit "$tag" --draft=false --prerelease --latest=false --notes-file notes.md
+          else
+            echo "::error::Existing release does not match the expected draft."
+            exit 1
+          fi
+          echo "[Download $tag](https://github.com/$GH_REPO/releases/tag/$tag)" >> "$GITHUB_STEP_SUMMARY"

@@ -1,6 +1,17 @@
 name: Dwrt G100S-17N3 512M
 
 'on':
+  workflow_call:
+    inputs:
+      source_ref:
+        type: string
+        required: true
+      sysupgrade:
+        type: boolean
+        required: true
+    outputs:
+      artifact:
+        value: ${{ jobs.build.outputs.artifact }}
   workflow_dispatch:
     inputs:
       sysupgrade:
@@ -19,13 +30,22 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    outputs:
+      artifact: ${{ steps.bundle.outputs.name }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.source_ref || github.sha }}
           persist-credentials: false
+      - name: Record the checked-out revision
+        env:
+          EXPECTED: ${{ inputs.source_ref || github.sha }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED" ]]
+          echo "SOURCE_SHA=$EXPECTED" >> "$GITHUB_ENV"
 
       - name: Prepare build host
         run: |
@@ -87,7 +107,7 @@ jobs:
           dest="$GITHUB_WORKSPACE/output"
           mkdir -p "$dest"
           cp .config "$dest/build.config"
-          echo "$GITHUB_SHA" > "$dest/revision.txt"
+          echo "$SOURCE_SHA" > "$dest/revision.txt"
           cd bin/targets/zte/zx279133
           image=( *g100s-17n3-initramfs.itb )
           [[ ${#image[@]} -eq 1 && -s "${image[0]}" ]]
@@ -141,9 +161,14 @@ jobs:
           echo 'The .itb is for RAM boot only. Never upload it as a sysupgrade.' >> "$GITHUB_STEP_SUMMARY"
           grep -E '\.(itb|bin)$' SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Name the firmware bundle
+        id: bundle
+        run: |
+          echo "name=Dwrt-G100S-17N3-512M-${{ inputs.sysupgrade && 'experimental' || 'initramfs' }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Dwrt-G100S-17N3-512M-${{ inputs.sysupgrade && 'experimental' || 'initramfs' }}-${{ github.run_number }}
+          name: ${{ steps.bundle.outputs.name }}
           path: output/
           if-no-files-found: error
           retention-days: 14

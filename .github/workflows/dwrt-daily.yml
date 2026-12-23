@@ -1,6 +1,14 @@
-name: Dwrt weekly sync and release
+name: Dwrt sync and release
 
 'on':
+  # Merges into next are built and released as they are, without syncing upstream.
+  # The sync below pushes with GITHUB_TOKEN, which never triggers this.
+  push:
+    branches:
+      - next
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   schedule:
     # Tuesday 19:00 UTC = Wednesday 03:00 in Asia/Shanghai.
     - cron: '0 19 * * 2'
@@ -49,6 +57,10 @@ jobs:
           git fetch --no-tags https://github.com/fxfall/ZWRT.git refs/heads/next
           upstream=$(git rev-parse FETCH_HEAD)
           base=$(git rev-parse HEAD)
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            # The newest upstream commit that is already merged.
+            upstream=$(git merge-base "$upstream" HEAD)
+          fi
           echo "Upstream: $upstream | Dwrt: $base | Preview: $PREVIEW"
           if ! git merge-base --is-ancestor "$upstream" HEAD; then
             git merge --no-ff --no-commit "$upstream" || {

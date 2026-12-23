@@ -1,9 +1,9 @@
-name: Dwrt daily sync and release
+name: Dwrt weekly sync and release
 
 'on':
   schedule:
-    # 19:00 UTC = 03:00 the following day in Asia/Shanghai.
-    - cron: '0 19 * * *'
+    # Tuesday 19:00 UTC = Wednesday 03:00 in Asia/Shanghai.
+    - cron: '0 19 * * 2'
   workflow_dispatch:
     inputs:
       check_only:

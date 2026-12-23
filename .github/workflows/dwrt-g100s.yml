@@ -12,13 +12,6 @@ name: Dwrt G100S-17N3 512M
     outputs:
       artifact:
         value: ${{ jobs.build.outputs.artifact }}
-  # Merges from dev. The daily sync pushes with GITHUB_TOKEN, which never triggers this.
-  push:
-    branches:
-      - next
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
   workflow_dispatch:
     inputs:
       sysupgrade:
@@ -39,7 +32,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
-      SYSUPGRADE: ${{ github.event_name == 'push' || inputs.sysupgrade }}
+      SYSUPGRADE: ${{ inputs.sysupgrade }}
     outputs:
       artifact: ${{ steps.bundle.outputs.name }}
     defaults:

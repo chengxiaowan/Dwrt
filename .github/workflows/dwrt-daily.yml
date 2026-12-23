@@ -144,7 +144,7 @@ jobs:
           PY
           sha256sum -c SHA256SUMS
 
-      - name: Publish experimental firmware on GitHub Releases
+      - name: Publish firmware on GitHub Releases as Latest
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -159,10 +159,10 @@ jobs:
           version="${version%%-*}"
           title="Dwrt $version · G100S-17N3 512M · $(TZ=Asia/Shanghai date +%F) · ${SOURCE:0:12}"
           cat > notes.md <<EOF
-          **实验版，仅适用于 G100S-17N3 512M，464 MiB UBI，compat 2.0。**
+          **仅适用于 G100S-17N3 512M，464 MiB UBI，compat 2.0。**
           已通过构建和文件校验，未做实机启动测试，无 FerroOS 发行签名。
-          - $image.bin 为实验性升级包。请先备份并确认救援条件。
-          - 预发布版不会推送 OTA。真机测试通过后，把本版本改为正式版（Latest），路由器才会收到更新。
+          - $image.bin 为升级包。请先备份并确认救援条件。
+          - 自动发布，路由器的 OTA 会提示更新，但不会自动安装。设备没有备用系统分区，请在能接触到设备时升级。
           - initramfs.itb 仅供内存启动测试，不能用于网页升级。
           - SHA256SUMS 包含各文件的 SHA-256 校验值。
 
@@ -173,10 +173,10 @@ jobs:
             --jq ".[] | select(.tag_name == \"$tag\") | [.draft,.target_commitish] | @tsv")
           if [[ -z "$state" ]]; then
             gh release create "$tag" --target "$SOURCE" --title "$title" --notes-file notes.md \
-              --prerelease --latest=false firmware/*
+              --latest firmware/*
           elif [[ "$state" == $'true\t'"$SOURCE" ]]; then
             gh release upload "$tag" --clobber firmware/*
-            gh release edit "$tag" --draft=false --prerelease --latest=false --notes-file notes.md
+            gh release edit "$tag" --draft=false --prerelease=false --latest --notes-file notes.md
           else
             echo "::error::Existing release does not match the expected draft."
             exit 1

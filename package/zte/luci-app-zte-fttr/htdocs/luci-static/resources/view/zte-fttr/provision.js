@@ -105,14 +105,14 @@ return view.extend({
 								}).then(function(res) {
 									if (btn) btn.disabled = false;
 									if (res && res.ok === false)
-										ui.addTimeLimitedNotification(null, E('p', {}, res.error || '配置保存失败'), 4500, 'danger');
+										ui.addTimeLimitedNotification(null, E('p', {}, [res.error || '配置保存失败']), 4500, 'danger');
 									else {
-										ui.addTimeLimitedNotification(null, E('p', {}, 'FTTR 全局业务配置已生效'), 3000, 'notice');
+										ui.addTimeLimitedNotification(null, E('p', {}, ['FTTR 全局业务配置已生效']), 3000, 'notice');
 										self.reloadView(container);
 									}
 								}).catch(function(err) {
 									if (btn) btn.disabled = false;
-									ui.addTimeLimitedNotification(null, E('p', {}, (err && err.message) ? err.message : String(err)), 4500, 'danger');
+									ui.addTimeLimitedNotification(null, E('p', {}, [(err && err.message) ? err.message : String(err)]), 4500, 'danger');
 								});
 							}
 						}, '保存并应用')
@@ -133,16 +133,16 @@ return view.extend({
 							api.saveOnu({ sn: newSn.value, alias: newAlias.value, whitelisted: true }).then(function(res) {
 								if (btn) btn.disabled = false;
 								if (res && res.ok === false) {
-									ui.addTimeLimitedNotification(null, E('p', {}, res.error || '添加白名单失败'), 4500, 'danger');
+									ui.addTimeLimitedNotification(null, E('p', {}, [res.error || '添加白名单失败']), 4500, 'danger');
 								} else {
 									newSn.value = '';
 									newAlias.value = '';
-									ui.addTimeLimitedNotification(null, E('p', {}, '已添加白名单节点'), 3000, 'notice');
+									ui.addTimeLimitedNotification(null, E('p', {}, ['已添加白名单节点']), 3000, 'notice');
 									self.reloadView(container);
 								}
 							}).catch(function(err) {
 								if (btn) btn.disabled = false;
-								ui.addTimeLimitedNotification(null, E('p', {}, (err && err.message) ? err.message : String(err)), 4500, 'danger');
+								ui.addTimeLimitedNotification(null, E('p', {}, [(err && err.message) ? err.message : String(err)]), 4500, 'danger');
 							});
 						}
 					}, '添加白名单节点')

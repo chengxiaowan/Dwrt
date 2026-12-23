@@ -37,6 +37,7 @@ jobs:
       source: ${{ steps.sync.outputs.source }}
       upstream: ${{ steps.sync.outputs.upstream }}
       publish: ${{ steps.sync.outputs.publish }}
+      changelog: ${{ steps.changelog.outputs.text }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,6 +88,22 @@ jobs:
             echo " | Candidate: $tag | Preview: $PREVIEW | Already published: ${published:-no}"
             git log -10 --no-merges --format='    %h %s' "$base..$upstream"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: List the changes since the last release
+        id: changelog
+        # The notes are optional: never hold back a release because of them.
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          previous=$(git describe --tags --match 'dwrt-g100s-*' --abbrev=0 HEAD)
+          python3 dwrt/changelog.py "$previous" HEAD > "$RUNNER_TEMP/changelog.md"
+          delimiter="changelog-$(openssl rand -hex 16)"
+          {
+            echo "text<<$delimiter"
+            cat "$RUNNER_TEMP/changelog.md"
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+          { echo; echo "Changes since $previous"; echo; cat "$RUNNER_TEMP/changelog.md"; } >> "$GITHUB_STEP_SUMMARY"
 
   build:
     needs: sync
@@ -151,6 +168,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           SOURCE: ${{ needs.sync.outputs.source }}
           UPSTREAM: ${{ needs.sync.outputs.upstream }}
+          CHANGELOG: ${{ needs.sync.outputs.changelog }}
         run: |
           set -euo pipefail
           tag="dwrt-g100s-${SOURCE:0:12}"
@@ -168,6 +186,7 @@ jobs:
 
           [Dwrt 源码](https://github.com/$GH_REPO/commit/$SOURCE) · [上游提交](https://github.com/fxfall/ZWRT/commit/$UPSTREAM) · [构建记录]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID)
           EOF
+          if [[ -n "$CHANGELOG" ]]; then printf '\n%s\n' "$CHANGELOG" >> notes.md; fi
           # A failed upload may leave our draft behind. Never overwrite a published release.
           state=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
             --jq ".[] | select(.tag_name == \"$tag\") | [.draft,.target_commitish] | @tsv")

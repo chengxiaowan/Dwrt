@@ -7,23 +7,39 @@
 				"/usr/sbin/sqm-npu-ctl mac-snap": [ "exec" ],
 				"/usr/sbin/sqm-npu-ctl mac-snap *": [ "exec" ],
 				"/usr/sbin/sqm-npu-ctl connections": [ "exec" ],
-				"/tmp/run/sqm-npu-apps.json": [ "read" ]
+				"/tmp/run/sqm-npu-apps.json": [ "read" ],
+				"/etc/sqm-npu/custom_oaf.cfg": [ "read" ],
+				"/etc/sqm-npu/oaf.db": [ "stat" ]
 			},
 			"ubus": {
+				"file": [ "read", "stat" ],
 				"network.device": [ "status" ],
-				"zte.audit": [ "list" ]
+				"luci-rpc": [ "getHostHints" ],
+				"zte.audit": [ "list", "status" ]
 			},
 			"uci": [ "sqm-npu", "zte_audit", "dwrt_center" ]
 		},
 		"write": {
+			"cgi-io": [ "upload" ],
 			"file": {
 				"/usr/sbin/sqm-npu-ctl host-limit *": [ "exec" ],
+				"/usr/sbin/sqm-npu-ctl app-limit *": [ "exec" ],
+				"/usr/sbin/sqm-npu-ctl flow-limit *": [ "exec" ],
+				"/usr/sbin/sqm-npu-ctl hist-clear *": [ "exec" ],
+				"/usr/sbin/sqm-npu-ctl hist-flush --force": [ "exec" ],
+				"/usr/sbin/sqm-npu-ctl unlearn all": [ "exec" ],
+				"/usr/sbin/sqm-npu-ctl reset-stats": [ "exec" ],
+				"/usr/sbin/sqm-npu-ctl oaf-reload": [ "exec" ],
+				"/usr/sbin/sqm-npu-ctl oaf-install /tmp/sqm-npu-oaf.db.upload": [ "exec" ],
 				"/usr/sbin/sqm-npu-ctl apply": [ "exec" ],
+				"/etc/sqm-npu/custom_oaf.cfg": [ "write" ],
+				"/tmp/sqm-npu-oaf.db.upload": [ "write" ],
 				"/etc/init.d/zte-audit reload": [ "exec" ]
 			},
 			"ubus": {
-				"file": [ "exec" ],
-				"uci": [ "commit" ]
+				"file": [ "exec", "write" ],
+				"uci": [ "commit" ],
+				"zte.audit": [ "clear" ]
 			},
 			"uci": [ "sqm-npu", "zte_audit", "dwrt_center" ]
 		}

@@ -166,3 +166,42 @@
 .nc-fwpage>.cbi-map h3{background:none!important;border:0!important;box-shadow:none!important}
 /* Argon 的 .cbi-map 自带 16px 间隔，会和卡片外边距叠加 */
 .nc.cbi-map{display:block!important}
+/* 管控 */
+.nc-ov .filters.end{justify-content:space-between;flex-wrap:nowrap;margin-bottom:0;padding-left:4px}.nc-ov .filters.end .btn{flex:none}.nc-ov .filters.end+#rl>section:first-child .sh{margin-top:14px}
+.nc-ov .none{text-align:center;padding-block:44px}.nc-ov .none b{font-size:1.2rem}.nc-ov .none p{margin:8px 0 20px}
+.nc-ov .rule{min-height:76px}.nc-ov .rule .rb{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:12px;cursor:pointer;margin:-8px 0 -8px -20px;padding:10px 0 10px 20px}
+.nc-ov .rule:has(.rb:hover){background-image:linear-gradient(var(--soft),var(--soft))}.nc-ov .rule .rb:focus-visible{outline:2px solid var(--ac);outline-offset:-2px;border-radius:var(--r-ctl,12px)}
+.nc-ov .rule .sw{flex:none}.nc-ov .rule.off .rb{opacity:.6}.nc-ov .rs{display:flex;align-items:center;gap:6px;color:var(--mut)}.nc-ov .rs.ok{color:var(--ok);font-weight:600}
+/* 管控规则的编辑窗口 */
+.nc-rule h5{margin:20px 4px 8px;font-size:.88rem;font-weight:600;color:var(--mut)}
+.nc-rule .fg{padding:0 16px;border-radius:var(--r-box,16px);background:var(--soft);overflow:hidden}:root:not([data-darkmode=true]) .nc-rule .fg{background:var(--card,var(--soft))}.nc-rule .fg.pad{padding:12px 16px 14px}.nc-rule .fg.gap{margin-top:20px}
+.nc-rule .li{margin:0 -16px;padding:6px 16px;min-height:52px}.nc-rule .li+.li::before{left:16px!important}.nc-rule [hidden]{display:none!important}
+.nc-rule .li>:is(label,span:first-child){flex:none;margin:0;font-weight:400;width:auto;float:none;text-align:left;color:var(--ink)}
+.nc-rule .tall>label:first-child{flex:1;display:flex;flex-direction:column}.nc-rule .li .sw{margin-left:auto!important;flex:none}
+.nc-rule :is(input[type=text],input[type=time],select){height:40px;margin:0!important}.nc-rule #rq{width:100%;margin:12px 0 0!important}
+.nc-rule .li :is(.unit,.tm){margin-left:auto!important}.nc-rule .unit .tm{margin:0!important}.nc-rule .tm{width:auto!important;min-width:112px}.nc-rule .li select{max-width:62%;margin-left:auto!important}
+.nc-rule .pad>.seg{width:100%;box-sizing:border-box}.nc-rule .note{margin:12px 0 0}.nc-rule .warn{color:var(--warn)}
+.nc-rule .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.nc-rule .chip{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:5px 12px;border-radius:99px;background:var(--soft);font-size:.9rem;cursor:pointer;color:var(--ink)}
+.nc-rule .chip:has(.app){padding-left:6px}.nc-rule .chip[aria-pressed=true]{background:var(--tint);color:var(--ac);font-weight:600;box-shadow:inset 0 0 0 1.500px var(--ac)}
+.nc-rule .days{display:flex;gap:6px;margin-left:auto}.nc-rule .days button{all:unset;box-sizing:border-box;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--soft);color:var(--mut);font-size:.88rem;font-weight:600;cursor:pointer}
+.nc-rule .days [aria-pressed=true]{background:var(--ac);color:#fff}:root[data-darkmode=true] .nc-rule .days [aria-pressed=true]{background:var(--accent-fill,var(--ac))}
+.nc-rule :is(.chip,.days button):focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.nc-rule .foot{position:sticky;bottom:-1px;z-index:2;margin:20px -24px -24px;padding:14px 24px 20px;border-top:1px solid var(--line);border-radius:0 0 var(--r-sheet,24px) var(--r-sheet,24px);background:var(--sheet,var(--face))}
+.nc-rule .say{margin:0;font-weight:600;min-height:3em}.nc-rule .say.mut{font-weight:400}.nc-rule .button-row{align-items:center;margin-top:12px}.nc-rule .button-row .sp{flex:1}
+@media(max-width:760px){.nc-rule .foot{margin:20px -16px calc(-1*max(20px,env(safe-area-inset-bottom)));padding:12px 16px max(16px,env(safe-area-inset-bottom));border-radius:0}.nc-rule .say{min-height:0}.nc-rule .days{gap:4px}.nc-rule .days button{width:34px;height:36px}.nc-rule .button-row .sp{display:none}}
+/* 限速窗口、实时连接、设置的下一级页面 */
+.nc-rule .lhd{display:flex;align-items:center;gap:12px;margin:0 4px 16px}.nc-rule .lhd b{font-size:1.06rem}.nc-rule .lhd .app{flex:none}
+.nc-rule .cl{align-self:center;margin:0 2px 0 4px}.nc-rule .chip[data-d]{font-variant-numeric:tabular-nums}.nc-rule .say.sm{min-height:0}.nc-rule .pe{overflow:hidden;text-overflow:ellipsis}.nc-rule .li>.v{margin-left:auto;text-align:right}
+.nc-ov .hint{margin:10px 4px 0}.nc-ov .dsub>.t,.nc-ov .gr>.t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nc-ov .dsub .tag{flex:none}
+.nc-ov .sub>.tap{cursor:pointer;margin-inline:-12px;padding-inline:12px;border-radius:var(--r-ctl,12px)}.nc-ov .sub>.tap:hover{background:var(--soft)}.nc-ov .sub .tag{flex:none}.nc-ov .sub .gap{flex:none;width:5px}
+.nc-ov .subt{font-size:1.4rem;font-weight:700;letter-spacing:-.01em}.nc-ov #sub>div>section:first-child .sh{margin-top:14px}
+.nc-ov .err{color:var(--bad)}.nc-ov .err:empty{display:none}.nc-ov .link.bad{color:var(--bad);flex:none}
+.nc-ov .stk{display:flex;flex-direction:column;gap:8px;align-items:flex-end}.nc-ov .set .wide{width:320px!important;max-width:100%}.nc-ov .set select{width:auto;max-width:320px}
+.nc-ov .li>input.cbi-input-text{height:40px;margin:0 0 0 auto!important;width:200px}.nc-ov .li>input.wide{width:min(320px,62%)!important}.nc-ov .li>label{margin:0;flex:none;width:auto;float:none;font-weight:400;color:var(--ink)}.nc-ov .li>.sw{flex:none;margin-left:auto!important}
+.nc-ov .li.end{justify-content:space-between}.nc-ov .li.act .btn{flex:none;margin:0}.nc-ov .li.act select{flex:none;margin-left:0}.nc-ov .li:is(.act,.more1,.ev)::before{left:20px!important}
+.nc-ov #sub .li:has(>.gr:first-child)::before,.nc-ov #rx .li:has(>.gr:first-child)::before{left:20px}
+.nc-ov .ev>span.gr:first-child{flex:1}.nc-ov .ev>.v{flex:none}
+.nc-ov details{margin-top:20px}.nc-ov details textarea{width:100%;margin-top:10px;font:13px/1.6 ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow:auto;resize:vertical}
+.nc-ov .cbi-page-actions .sp{flex:1}
+@media(max-width:760px){.nc-ov .stk{align-items:stretch}.nc-ov .set.w :is(.wide,select){width:100%!important;max-width:none}.nc-ov .li:is(.act,.more1,.ev)::before,.nc-ov #sub .li:has(>.gr:first-child)::before,.nc-ov #rx .li:has(>.gr:first-child)::before{left:16px!important}.nc-ov .li.act select{flex:none;max-width:7.5em}}

@@ -1,0 +1,13 @@
+{
+	"admin/system/dwrt-theme": {
+		"title": "主题设置",
+		"order": 4,
+		"action": {
+			"type": "view",
+			"path": "dwrt/theme"
+		},
+		"depends": {
+			"acl": [ "luci-theme-dwrt" ]
+		}
+	}
+}

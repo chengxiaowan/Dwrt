@@ -1,0 +1,21 @@
+{
+	"luci-theme-dwrt": {
+		"description": "Grant access to the Dwrt theme settings",
+		"read": {
+			"ubus": {
+				"system": [ "board" ]
+			},
+			"uci": [ "luci" ]
+		},
+		"write": {
+			"cgi-io": [ "upload" ],
+			"file": {
+				"/etc/luci-uploads/dwrt-login-bg.jpg": [ "write" ]
+			},
+			"ubus": {
+				"file": [ "remove" ]
+			},
+			"uci": [ "luci" ]
+		}
+	}
+}

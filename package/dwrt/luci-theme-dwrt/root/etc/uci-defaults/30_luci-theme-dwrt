@@ -6,4 +6,9 @@ uci -q get luci.themes.Dwrt >/dev/null || {
 	uci commit luci
 }
 
+uci -q get luci.dwrt >/dev/null || {
+	uci set luci.dwrt=theme
+	uci commit luci
+}
+
 exit 0

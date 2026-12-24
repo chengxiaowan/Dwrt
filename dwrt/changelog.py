@@ -24,7 +24,7 @@ TITLES = {
 
 # 从上到下匹配，先匹配到的生效；都不匹配的归入 OTHER。
 RULES = [(re.compile(pattern), group) for pattern, group in [
-    (r'^\.github/|^dwrt/|^CLAUDE\.md$', DWRT),
+    (r'^\.github/|^dwrt/|^package/dwrt/|^CLAUDE\.md$', DWRT),
     (r'^docs/|\.md$', OTHER),
     (r'g100s?-(17n3|thermal)', DEVICE),
     (r'^target/linux/zte/(files/.*/dts/.*\.dts$|image/boards/|image/sr|sr\d)', OTHER),

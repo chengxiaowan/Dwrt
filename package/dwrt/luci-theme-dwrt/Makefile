@@ -7,6 +7,10 @@ LUCI_DEPENDS:=+luci-base
 
 PKG_LICENSE:=Apache-2.0
 
+# csstidy 不支持主题用到的新 CSS 语法，压缩会破坏样式。
+LUCI_MINIFY_CSS:=
+CONFIG_LUCI_CSSTIDY:=
+
 define Package/luci-theme-dwrt/postrm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] || {

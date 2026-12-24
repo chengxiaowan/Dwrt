@@ -10,3 +10,11 @@
 | `ucode/template/themes/dwrt/` | 页面外壳和登录页，改自 luci-theme-bootstrap |
 
 base 取自 `feeds.conf.default` 固定的 LuCI 提交 `f912581d5a`。
+
+登录页背景图默认不启用，用下面的命令设置，删除该选项即恢复纯色背景：
+
+    uci set luci.dwrt=theme
+    uci set luci.dwrt.login_bg='https://example.com/background.webp'
+    uci commit luci
+
+填外部地址时，每次打开登录页，浏览器都会访问该网站。

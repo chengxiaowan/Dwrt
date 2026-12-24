@@ -4,8 +4,17 @@
  Licensed to the public under the Apache License 2.0.
 -#}
 
+{% import { cursor } from 'uci'; -%}
 {% include('header', { blank_page: true }) %}
-{% const board = ubus.call('system', 'board'); %}
+{%
+	const board = ubus.call('system', 'board');
+	/* 背景图地址，留空则用纯色背景 */
+	const photo = cursor().get('luci', 'dwrt', 'login_bg');
+%}
+
+{% if (match(photo ?? '', /^(https?:\/)?\//)): %}
+<img class="dw-photo" src="{{ entityencode(photo, true) }}" alt="" referrerpolicy="no-referrer" onload="document.body.classList.add('dw-has-photo')">
+{% endif %}
 
 <main class="dw-login">
 	<img src="{{ media }}/logo.svg" alt="" width="72" height="72">

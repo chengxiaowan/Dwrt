@@ -5,7 +5,7 @@
 
 /* ---------- 变量 ---------- */
 :root{
-	--page:#f2f2f6;--cell:#fff;--cell-2:#f2f2f6;--sheet:#f9f9fb;
+	--page:#f2f2f6;--side-bg:#fff;--cell:#fff;--cell-2:#f2f2f6;--sheet:#f9f9fb;
 	--ink-1:#111;--ink-2:#55555b;--ink-3:#68686e;--ink-4:#8e8e93;
 	--accent:#1b64f2;--accent-fill:#1b64f2;--red:#c9252d;--red-fill:#d12c34;--green:#1f8a45;--orange:#a85a00;
 	--fill:rgba(118,118,128,.12);--fill-2:rgba(118,118,128,.2);
@@ -29,7 +29,7 @@
 	--primary:var(--accent);--text-strong:var(--ink-1);--muted-text:var(--ink-3);--surface-color:var(--cell)
 }
 :root[data-darkmode="true"]{
-	--page:#000;--cell:#1c1c1e;--cell-2:#2c2c2e;--sheet:#1c1c1e;
+	--page:#000;--side-bg:#151517;--cell:#1c1c1e;--cell-2:#2c2c2e;--sheet:#1c1c1e;
 	--ink-1:#fff;--ink-2:#c7c7cc;--ink-3:#a1a1a8;--ink-4:#7c7c82;
 	--accent:#4a9dff;--accent-fill:#0a6fe0;--red:#ff6b6d;--red-fill:#d5343a;--green:#3ecf6b;--orange:#ffa04d;
 	--fill:rgba(118,118,128,.26);--fill-2:rgba(118,118,128,.4);
@@ -59,7 +59,7 @@ pre,#syslog{background:var(--cell);border:0;border-radius:14px;padding:14px 16px
 hr{border-color:var(--row-line)}
 
 /* ---------- 外壳 ---------- */
-.dw-side{position:fixed;inset:0 auto 0 0;width:var(--side);padding:20px 12px 12px;background:var(--page);z-index:60;display:flex;flex-direction:column}
+.dw-side{position:fixed;inset:0 auto 0 0;width:var(--side);padding:20px 12px 12px;background:var(--side-bg);border-right:1px solid var(--row-line);z-index:60;display:flex;flex-direction:column}
 .dw-brand,.dw-brand:hover{display:flex;align-items:center;gap:12px;padding:0 10px 18px;color:var(--ink-1);font-size:19px;font-weight:700;letter-spacing:-.02em;text-decoration:none}
 .dw-brand span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #mainmenu{flex:1;min-height:0;display:flex;flex-direction:column}.dw-menu{position:relative;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}.dw-foot{flex:none;margin-top:8px!important;padding-top:8px!important;border-top:1px solid var(--row-line)}
@@ -86,7 +86,7 @@ hr{border-color:var(--row-line)}
 footer,.dw-main>footer{display:block;padding:8px 32px 24px;margin:0;border:0;text-align:center;color:var(--ink-4);font-size:12px}
 .dw-scrim{display:none}
 @media(max-width:900px){
-	.dw-side{width:min(300px,84vw);padding-top:max(20px,env(safe-area-inset-top));background:var(--sheet);transform:translateX(-102%);visibility:hidden;transition:transform .42s var(--spring),visibility 0s .42s;border-radius:0 var(--r-sheet) var(--r-sheet) 0}
+	.dw-side{width:min(300px,84vw);padding-top:max(20px,env(safe-area-inset-top));background:var(--sheet);border-right:0;transform:translateX(-102%);visibility:hidden;transition:transform .42s var(--spring),visibility 0s .42s;border-radius:0 var(--r-sheet) var(--r-sheet) 0}
 	.dw-open .dw-side{transform:none;visibility:visible;transition:transform .42s var(--spring);box-shadow:var(--shadow-float)}
 	.dw-scrim{display:block;position:fixed;inset:0;z-index:50;background:var(--scrim);opacity:0;pointer-events:none;transition:opacity .3s}
 	.dw-open .dw-scrim{opacity:1;pointer-events:auto}.dw-open body{overflow:hidden}
@@ -279,6 +279,10 @@ input[type=checkbox]:focus::before,input[type=radio]:focus::before{box-shadow:no
 .dw-fields>div:focus-within label{color:var(--accent)}
 .dw-login .btn{width:100%;min-height:50px;margin-top:20px;font-size:17px!important}
 .dw-error{margin:14px 0 0;color:var(--red);font-size:14px}
+.dw-photo{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .5s}
+/* 图片加载成功后，登录框才换成浮在图上的面板 */
+.dw-has-photo .dw-photo{opacity:1}
+.dw-has-photo .dw-login{position:relative;max-width:400px;margin-top:0;padding:32px 24px 24px;border:1px solid var(--glass-rim);border-radius:var(--r-sheet);background:var(--glass);backdrop-filter:blur(24px) saturate(160%);-webkit-backdrop-filter:blur(24px) saturate(160%);box-shadow:var(--shadow-float)}
 
 @media(prefers-contrast:more){:root{--hairline:rgba(0,0,0,.3);--row-line:rgba(0,0,0,.35);--ink-3:#444;--ink-4:#555}:root[data-darkmode="true"]{--hairline:rgba(255,255,255,.35);--row-line:rgba(255,255,255,.35);--ink-3:#ddd;--ink-4:#ccc}}
 @media(prefers-reduced-motion:reduce){*,::before,::after{transition-duration:.01ms!important}}

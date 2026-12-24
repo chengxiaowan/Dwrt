@@ -27,7 +27,7 @@
 .nc .facts{display:grid;grid-template-columns:repeat(4,1fr);margin:18px -20px -18px;border-top:1px solid var(--line)}
 .nc .facts div{padding:13px 20px;border-left:1px solid var(--line)}.nc .facts div:first-child{border:0}
 .nc .facts b{display:block;font-size:1.25rem;font-weight:600}
-.nc .two{display:grid;grid-template-columns:3fr 2fr;gap:16px;align-items:start}
+.nc .two{display:grid;grid-template-columns:3fr 2fr;gap:16px;align-items:start;margin-bottom:16px}.nc .two>.cbi-section{margin-bottom:0}
 .nc .row{display:grid;align-items:center;gap:14px;padding:11px 20px;margin:0 -20px;border-top:1px solid var(--line)}
 .nc .row.go{cursor:pointer}.nc .row.go:hover{background:var(--soft)}
 .nc .dev{grid-template-columns:38px minmax(130px,1.5fr) minmax(110px,1.3fr) 104px 104px 96px 14px}
@@ -107,7 +107,7 @@
 .nc-home .pill{display:inline-flex;align-items:center;gap:6px;font-size:.86rem;font-weight:600;white-space:nowrap;color:var(--c)}.nc-home .pill i{width:8px;height:8px;border-radius:50%;background:var(--c)}
 .nc-home .pill.ok{--c:var(--ok)}.nc-home .pill.warn{--c:var(--warn)}.nc-home .pill.bad{--c:var(--bad)}.nc-home .pill.off{--c:var(--mut)}
 .nc-home .now{flex:1;grid-template-columns:minmax(130px,1fr) minmax(0,4fr)}.nc-home .chart{height:200px}
-.nc-home .facts{grid-template-columns:1.2fr 1.6fr 1fr .8fr}.nc-home .facts b{font-size:1rem;overflow:hidden;text-overflow:ellipsis}
+.nc-home .facts{grid-template-columns:1.3fr 1.7fr 1.05fr .7fr}.nc-home .facts div{padding-inline:16px}@media(min-width:761px){.nc-home .facts div:first-child{padding-left:20px}}.nc-home .facts b{font-size:.94rem;font-variant-numeric:normal;overflow:hidden;text-overflow:ellipsis}
 .nc-home .rings{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;margin:4px 0 14px}.nc-home .ring{display:flex;flex-direction:column;align-items:center}
 .nc-home .ring svg{width:84px;max-width:100%;margin-bottom:6px}.nc-home .ring circle{fill:none;stroke:var(--line);stroke-width:7}.nc-home .ring .v{stroke:var(--ac);stroke-linecap:round;transition:stroke-dasharray .4s}.nc-home .hot .v{stroke:var(--bad)}
 .nc-home .ring text{fill:var(--ink);font-size:15px;font-weight:600}

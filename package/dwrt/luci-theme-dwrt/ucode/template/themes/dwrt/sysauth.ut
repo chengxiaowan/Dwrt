@@ -1,0 +1,32 @@
+{#
+ 改自 luci-theme-bootstrap
+ Copyright 2022 Jo-Philipp Wich <jo@mein.io>
+ Licensed to the public under the Apache License 2.0.
+-#}
+
+{% include('header', { blank_page: true }) %}
+{% const board = ubus.call('system', 'board'); %}
+
+<main class="dw-login">
+	<img src="{{ media }}/logo.svg" alt="" width="72" height="72">
+	<h1>{{ striptags(board?.hostname ?? 'Dwrt') }}</h1>
+
+	<form method="post">
+		<div class="dw-fields">
+			<div>
+				<label for="luci_username">{{ _('Username') }}</label>
+				<input name="luci_username" id="luci_username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" value="{{ entityencode(duser, true) }}">
+			</div>
+			<div>
+				<label for="luci_password">{{ _('Password') }}</label>
+				<input name="luci_password" id="luci_password" type="password" autocomplete="current-password" autofocus{{ fuser ? ' aria-describedby="dw-error"' : '' }}>
+			</div>
+		</div>
+		{% if (fuser): %}
+		<p class="dw-error" id="dw-error" role="alert">{{ _('Invalid username and/or password! Please try again.') }}</p>
+		{% endif %}
+		<button type="submit" class="btn cbi-button-positive important">{{ _('Log in') }}</button>
+	</form>
+</main>
+
+{% include('footer', { blank_page: true }) %}

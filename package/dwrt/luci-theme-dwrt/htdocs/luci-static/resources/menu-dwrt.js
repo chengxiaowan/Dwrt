@@ -1,0 +1,126 @@
+'use strict';
+'require baseclass';
+'require ui';
+
+/* 图标按菜单节点的名字取，没有的用默认图标 */
+const ICONS = {
+	status: '<path d="M4 19V11M10 19V5M16 19v-6M21 19H3"/>',
+	system: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.200 2.200M16.200 16.200l2.200 2.200M18.400 5.600l-2.200 2.200M7.800 16.200l-2.200 2.200"/>',
+	network: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.500 3 3.500 15 0 18M12 3c-3.500 3-3.500 15 0 18"/>',
+	services: '<rect x="4" y="4" width="6.500" height="6.500" rx="1.800"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1.800"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1.800"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1.800"/>',
+	vpn: '<path d="M12 3l7 3v5c0 4.500-3 8.300-7 10-4-1.700-7-5.500-7-10V6z"/><path d="M9.500 12l2 2 3.500-4"/>',
+	nas: '<rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.500h.01M8 16.500h.01"/>',
+	logout: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/>',
+	other: '<circle cx="12" cy="12" r="8"/><path d="M8.500 12h.01M12 12h.01M15.500 12h.01"/>'
+};
+
+function icon(name) {
+	const span = E('span', { 'class': 'dw-ic', 'aria-hidden': 'true' });
+	span.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[name] ?? ICONS.other}</svg>`;
+	return span;
+}
+
+return baseclass.extend({
+	__init__() {
+		ui.menu.load().then(tree => this.render(tree));
+	},
+
+	render(tree) {
+		const path = L.env.dispatchpath, modes = ui.menu.getChildren(tree);
+		const mode = modes.find(m => m.name === (L.env.requestpath[0] ?? modes[0]?.name)) ?? modes[0];
+
+		if (mode)
+			this.renderMain(mode, path);
+
+		if (modes.length > 1)
+			document.querySelector('#mainmenu').append(E('ul', { 'class': 'dw-modes' }, modes.map(m =>
+				E('li', {}, [ E('a', { 'href': L.url(m.name), 'aria-current': m === mode ? 'true' : null }, [ _(m.title) ]) ]))));
+
+		let node = tree, url = '';
+		for (let i = 0; i < 3 && node; i++) {
+			node = path[i] ? node.children?.[path[i]] : null;
+			url += `${url ? '/' : ''}${path[i]}`;
+		}
+		if (node)
+			this.renderTabs(node, url, 3);
+
+		this.setupDrawer();
+	},
+
+	renderMain(mode, path) {
+		/* 菜单自己滚动，退出固定在底部 */
+		const list = E('ul', { 'class': 'dw-menu' }), foot = E('ul', { 'class': 'dw-menu dw-foot' });
+
+		for (const group of ui.menu.getChildren(mode)) {
+			const items = ui.menu.getChildren(group), active = path[1] === group.name;
+
+			if (!items.length) {
+				(group.name === 'logout' ? foot : list).append(E('li', {}, [
+					E('a', { 'href': L.url(mode.name, group.name), 'aria-current': active ? 'page' : null }, [ icon(group.name), E('span', {}, [ _(group.title) ]) ])
+				]));
+				continue;
+			}
+
+			const id = `dw-group-${group.name}`;
+			const sub = E('ul', { 'id': id }, items.map(item =>
+				E('li', {}, [ E('a', { 'href': L.url(mode.name, group.name, item.name), 'aria-current': active && path[2] === item.name ? 'page' : null }, [ _(item.title) ]) ])));
+			const button = E('button', { 'type': 'button', 'aria-expanded': String(active), 'aria-controls': id, 'click': () => {
+				const open = button.getAttribute('aria-expanded') !== 'true';
+				button.setAttribute('aria-expanded', String(open));
+				sub.hidden = !open;
+			} }, [ icon(group.name), E('span', {}, [ _(group.title) ]) ]);
+
+			sub.hidden = !active;
+			list.append(E('li', { 'class': active ? 'active' : '' }, [ button, sub ]));
+		}
+
+		document.querySelector('#mainmenu').append(list, foot);
+		/* 只滚动菜单本身，不影响页面 */
+		const current = list.querySelector('ul [aria-current]');
+		if (current && current.offsetTop > list.clientHeight - 40)
+			list.scrollTop = current.offsetTop - list.clientHeight / 2;
+	},
+
+	renderTabs(node, url, level) {
+		const box = document.querySelector('#tabmenu'), items = ui.menu.getChildren(node);
+		if (!items.length)
+			return;
+
+		let active = null;
+		box.append(E('ul', { 'class': 'tabs' }, items.map(item => {
+			const on = L.env.dispatchpath[level] === item.name;
+			if (on)
+				active = item;
+			return E('li', { 'class': `tabmenu-item-${item.name}${on ? ' active' : ''}` }, [ E('a', { 'href': L.url(url, item.name), 'aria-current': on ? 'page' : null }, [ _(item.title) ]) ]);
+		})));
+		box.style.display = '';
+
+		if (active)
+			this.renderTabs(active, `${url}/${active.name}`, level + 1);
+	},
+
+	setupDrawer() {
+		const root = document.documentElement, side = document.querySelector('#dw-side'), main = document.querySelector('#dw-main');
+		const toggle = document.querySelector('#dw-toggle'), narrow = window.matchMedia('(max-width: 900px)');
+
+		const set = open => {
+			const drawer = narrow.matches;
+			root.classList.toggle('dw-open', drawer && open);
+			side.inert = drawer && !open;
+			main.inert = drawer && open;
+			toggle.setAttribute('aria-expanded', String(drawer && open));
+		};
+		const close = () => { if (root.classList.contains('dw-open')) { set(false); toggle.focus(); } };
+
+		toggle.addEventListener('click', () => { set(true); side.querySelector('[aria-current], a, button')?.focus({ preventScroll: true }); });
+		document.querySelector('#dw-scrim').addEventListener('click', close);
+		document.addEventListener('keydown', ev => { if (ev.key === 'Escape') close(); });
+		narrow.addEventListener('change', () => set(false));
+		set(false);
+
+		/* 大标题滚出屏幕后，顶栏才显示标题 */
+		const scrolled = () => root.classList.toggle('dw-scrolled', window.scrollY > 44);
+		window.addEventListener('scroll', scrolled, { passive: true });
+		scrolled();
+	}
+});

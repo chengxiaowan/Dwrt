@@ -1,0 +1,9 @@
+#!/bin/sh
+
+# 只注册，不改变当前使用的主题
+uci -q get luci.themes.Dwrt >/dev/null || {
+	uci set luci.themes.Dwrt=/luci-static/dwrt
+	uci commit luci
+}
+
+exit 0

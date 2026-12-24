@@ -34,7 +34,6 @@ RULES = [(re.compile(pattern), group) for pattern, group in [
      r'|^package/network/config/wifi-scripts/|^package/zte/zte-wlan-caldata/', WIFI),
     (r'^package/zte/(zte-core|zte-audit|luci-app-zte-audit|sqm-npu-policy|luci-app-zte-sqm'
      r'|zte-fttrd|luci-app-zte-fttr)/', SYSTEM),
-    (r'^package/fxfall/luci-theme-design/', SYSTEM),
     (r'^package/(base-files|system|emortal|libs|network|utils)/|^feeds\.conf\.default$', SYSTEM),
 ]]
 

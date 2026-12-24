@@ -165,7 +165,7 @@ return view.extend({
 			const zt = !!D.ifaces.find(i => i.interface === 'zerotier')?.up || Object.values(D.devs).some(d => /^zt/.test(d.name) && d.up);
 			const ts = D.ts.status === 'running', l = [];
 			if (D.ts.status)
-				l.push(kv('Tailscale', ts ? `已连接，另有 ${Object.values(D.ts.peers ?? {}).filter(p => p.online).length} 台在线` : '没有登录或未启动', L.url('admin/services/tailscale')));
+				l.push(kv('Tailscale', ts ? `已连接，另有 ${Object.values(D.ts.peers ?? {}).filter(p => p.online).length} 台在线` : '没有登录或未启动', L.url('admin/vpn/tailscale')));
 			if (zt || D.ifaces.some(i => i.interface === 'zerotier'))
 				l.push(kv('ZeroTier', zt ? '已连接' : '未连接', L.url('admin/vpn/zerotier')));
 			return l.join('') || '<div class="empty">没有启用远程访问</div>';

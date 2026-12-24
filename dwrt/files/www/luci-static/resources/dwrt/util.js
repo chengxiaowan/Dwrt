@@ -56,7 +56,7 @@ function load() {
 }
 
 const root = cls => E('div', { 'class': `nc cbi-map${/bootstrap/.test(L.env.media) ? ' nc-plain' : ''}${cls ? ` ${cls}` : ''}` });
-const css = () => E('link', { 'rel': 'stylesheet', 'href': `${L.resource('dwrt/network-center.css')}?v=9` });
+const css = () => E('link', { 'rel': 'stylesheet', 'href': `${L.resource('dwrt/network-center.css')}?v=10` });
 
 function kit(data) {
 	const appNames = data[2]?.apps ?? {}, icons = data[3]?.apps ? data[3] : null;
@@ -164,11 +164,105 @@ function live() {
 	};
 }
 
-/* 网速图：返回重画函数；鼠标停在图上时，除非 force，否则不重画 */
+/*
+ * 网速图：返回重画函数；鼠标停在图上时，除非 force，否则不重画。
+ * 图的节点只建一次。有新数据时曲线向左滑动一格、刻度平滑变化，用时 MOVE 毫秒，
+ * 每帧只改几个属性，动完就停；页面不可见、图不在屏幕内或系统要求减少动画时直接画最终结果。
+ */
 function plot(find, hist) {
-	let hover = null;
+	const MOVE = 600, L0 = 44, B0 = 22, T0 = 8, R0 = 4;
+	const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+	let pts = [], hover = null, ui = null, frame = 0;
+	/* 当前画面：最右端对应的点序号（可带小数）和纵轴上限 */
+	let end = 0, top = 1;
 
-	function chart() {
+	const scale = () => {
+		const raw = Math.max(.1, ...pts.slice(-KEEP).map(p => Math.max(p[0], p[1]) / 1000));
+		const step = [ .05, .1, .2, .5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000 ].find(s => raw / s <= 4) ?? 2500;
+		return { step, max: Math.ceil(raw / step) * step };
+	};
+	const x = i => ui.W - R0 - (end - i) / (KEEP - 1) * ui.w;
+	const y = v => T0 + ui.h - v / 1000 / top * ui.h;
+	const at = (i, k) => {
+		const a = Math.floor(i), p = pts[a][k];
+		return a === i ? p : p + (pts[a + 1][k] - p) * (i - a);
+	};
+
+	/* 一帧：两条线、一块底色、两个圆点；刻度只在上限变化时移动 */
+	function paint() {
+		const from = Math.max(0, end - (KEEP - 1)), base = y(0);
+		for (let k = 0; k < 2; k++) {
+			let d = `M${x(from).toFixed(1)} ${y(at(from, k)).toFixed(1)}`;
+			for (let i = Math.floor(from) + 1; i < end; i++)
+				d += `L${x(i).toFixed(1)} ${y(pts[i][k]).toFixed(1)}`;
+			d += `L${x(end).toFixed(1)} ${y(at(end, k)).toFixed(1)}`;
+			ui.line[k].setAttribute('d', d);
+			if (k === 0)
+				ui.area.setAttribute('d', `${d}V${base}H${x(from).toFixed(1)}Z`);
+			const i = hover ?? end;
+			ui.dot[k].setAttribute('cx', x(i));
+			ui.dot[k].setAttribute('cy', y(at(i, k)));
+		}
+		if (ui.top !== top) {
+			ui.top = top;
+			for (const g of ui.grid.children) {
+				const v = y(g.dataset.v * 1000);
+				g.setAttribute('transform', `translate(0 ${v})`);
+				g.setAttribute('opacity', v < T0 - 1 ? 0 : 1);
+			}
+		}
+	}
+
+	function setGrid({ step, max }) {
+		if (ui.step === step && ui.max === max)
+			return;
+		Object.assign(ui, { step, max, top: null });
+		let g = '';
+		for (let i = 0; i <= Math.round(max / step); i++) {
+			const v = +(i * step).toFixed(2);
+			g += `<g data-v="${v}"><line x1="${L0}" x2="${ui.W - R0}" stroke="var(--line)"/><text x="${L0 - 8}" y="4" text-anchor="end">${v}</text></g>`;
+		}
+		ui.grid.innerHTML = g;
+	}
+
+	function build(el) {
+		const W = el.clientWidth, H = el.clientHeight;
+		el.innerHTML = `<svg role="img" aria-label="最近 3 分钟的下载和上传网速，单位 Mbps"><g></g><path fill="var(--ac)" opacity=".1"/><path fill="none" stroke="var(--ac)" stroke-width="2" stroke-linejoin="round"/><path fill="none" stroke="var(--up)" stroke-width="2" stroke-linejoin="round"/><line y1="${T0}" y2="${H - B0}" stroke="var(--mut)" visibility="hidden"/><circle r="4" fill="var(--ac)" stroke="var(--face)" stroke-width="2"/><circle r="4" fill="var(--up)" stroke="var(--face)" stroke-width="2"/><text x="${L0}" y="${H - 4}">3 分钟前</text><text x="${W - R0}" y="${H - 4}" text-anchor="end">现在（Mbps）</text></svg><div class="tip" hidden></div>`;
+		const svg = el.firstChild, [ grid, area, down, up, rule, d0, d1 ] = svg.children;
+		ui = { el, svg, W, H, w: W - L0 - R0, h: H - T0 - B0, grid, area, line: [ down, up ], rule, dot: [ d0, d1 ], tip: el.lastChild };
+		hover = null;
+		el.onpointermove = e => {
+			stop();
+			const n = pts.length - 1, i = Math.round(end - (ui.W - R0 - (e.clientX - el.getBoundingClientRect().left)) / ui.w * (KEEP - 1));
+			hover = Math.max(0, n - (KEEP - 1), Math.min(n, i));
+			paint();
+			point();
+		};
+		el.onpointerleave = () => { hover = null; point(); chart(); };
+	}
+
+	function point() {
+		const on = hover != null, { rule, tip, W } = ui;
+		rule.setAttribute('visibility', on ? 'visible' : 'hidden');
+		tip.hidden = !on;
+		if (!on)
+			return;
+		const p = pts[hover], at = x(hover);
+		rule.setAttribute('x1', at);
+		rule.setAttribute('x2', at);
+		tip.style.cssText = at > W / 2 ? `right:${W - at + 10}px` : `left:${at + 10}px`;
+		tip.innerHTML = `<div class="mut">${Math.round((pts[pts.length - 1][2] - p[2]) / 1000)} 秒前</div><div><i class="key"></i><b>${rt(p[0])}</b> 下载</div><div><i class="key u"></i><b>${rt(p[1])}</b> 上传</div>`;
+	}
+
+	/* 停在最终位置 */
+	function stop() {
+		cancelAnimationFrame(frame);
+		frame = 0;
+		end = pts.length - 1;
+		top = ui.max;
+	}
+
+	function chart(still) {
 		const el = find();
 		if (!el)
 			return;
@@ -176,26 +270,40 @@ function plot(find, hist) {
 			el.innerHTML = '<div class="wait">正在测量网速…</div>';
 			return;
 		}
-		const W = el.clientWidth, H = el.clientHeight, l = 44, b = 22, t = 8, w = W - l - 4, h = H - t - b, n = hist.length - 1;
-		const raw = Math.max(.1, ...hist.map(p => Math.max(p[0], p[1]) / 1000));
-		const step = [ .05, .1, .2, .5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000 ].find(s => raw / s <= 4) ?? 2500, max = Math.ceil(raw / step) * step;
-		const x = i => l + w - (n - i) / (KEEP - 1) * w, y = v => t + h - v / 1000 / max * h;
-		const path = k => hist.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p[k]).toFixed(1)}`).join('');
-		let g = '';
-		for (let i = 0; i <= Math.round(max / step); i++) {
-			const v = +(i * step).toFixed(2);
-			g += `<line x1="${l}" x2="${W - 4}" y1="${y(v * 1000)}" y2="${y(v * 1000)}" stroke="var(--line)"/><text x="${l - 8}" y="${y(v * 1000) + 4}" text-anchor="end">${v}</text>`;
+		const fresh = ui?.svg.parentNode !== el || ui.W !== el.clientWidth || ui.H !== el.clientHeight;
+		if (fresh)
+			build(el);
+
+		/* 多留几个旧点，左端滑出时才不会缺一截 */
+		const last = pts.length ? pts[pts.length - 1][2] : 0, news = hist.filter(p => p[2] > last);
+		const joined = pts.length > 1 && news.length < 4;
+		const all = joined ? pts.concat(news) : hist.slice(), drop = Math.max(0, all.length - KEEP - 4);
+		pts = all.slice(drop);
+		end -= drop;
+
+		const s = scale(), box = el.getBoundingClientRect();
+		setGrid(s);
+		cancelAnimationFrame(frame);
+		if (still || fresh || !joined || calm.matches || document.hidden || box.bottom < 0 || box.top > window.innerHeight) {
+			stop();
+			paint();
+			return;
 		}
-		if (hover != null)
-			hover = Math.min(hover, n);
-		const i = hover ?? n, p = hist[i], dot = (k, c) => `<circle cx="${x(i)}" cy="${y(p[k])}" r="4" fill="${c}" stroke="var(--face)" stroke-width="2"/>`;
-		el.innerHTML = `<svg role="img" aria-label="最近 3 分钟的下载和上传网速，单位 Mbps">${g}<path d="${path(0)}L${x(n)} ${y(0)}L${x(0)} ${y(0)}Z" fill="var(--ac)" opacity=".1"/><path d="${path(0)}" fill="none" stroke="var(--ac)" stroke-width="2" stroke-linejoin="round"/><path d="${path(1)}" fill="none" stroke="var(--up)" stroke-width="2" stroke-linejoin="round"/>${hover != null ? `<line x1="${x(i)}" x2="${x(i)}" y1="${t}" y2="${t + h}" stroke="var(--mut)"/>` : ''}${dot(0, 'var(--ac)')}${dot(1, 'var(--up)')}<text x="${l}" y="${H - 4}">3 分钟前</text><text x="${W - 4}" y="${H - 4}" text-anchor="end">现在（Mbps）</text></svg>` +
-			(hover != null ? `<div class="tip" style="${x(i) > W / 2 ? `right:${W - x(i) + 10}` : `left:${x(i) + 10}`}px"><div class="mut">${Math.round((hist[n][2] - p[2]) / 1000)} 秒前</div><div><i class="key"></i><b>${rt(p[0])}</b> 下载</div><div><i class="key u"></i><b>${rt(p[1])}</b> 上传</div></div>` : '');
-		el.onpointermove = e => { hover = Math.max(0, Math.min(n, Math.round(n - (1 - (e.clientX - el.getBoundingClientRect().left - l) / w) * (KEEP - 1)))); chart(); };
-		el.onpointerleave = () => { hover = null; chart(); };
+		const e0 = end, t0 = top, e1 = pts.length - 1, t1 = s.max;
+		if (e0 === e1 && t0 === t1)
+			return paint();
+		let begin = null;
+		frame = requestAnimationFrame(function step(now) {
+			begin ??= now;
+			const k = Math.min(1, (now - begin) / MOVE), q = 1 - (1 - k) ** 3;
+			end = k < 1 ? e0 + (e1 - e0) * q : e1;
+			top = k < 1 ? t0 + (t1 - t0) * q : t1;
+			paint();
+			frame = k < 1 && ui.svg.isConnected ? requestAnimationFrame(step) : 0;
+		});
 	}
 
-	return force => { if (force || hover == null) chart(); };
+	return force => { if (force || hover == null) chart(force); };
 }
 
 return baseclass.extend({ CTL, PERIOD, CATS, TYPES, esc, n0, pad, split, rt, size, ago, load, root, css, kit, live, plot });

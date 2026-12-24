@@ -38,10 +38,10 @@
 .nc .axis{display:flex;justify-content:space-between;margin-top:5px}
 .nc .set{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 24px;align-items:center;padding:15px 0;border-top:1px solid var(--line)}
 .nc .set:first-of-type{border:0;padding-top:4px}
-.nc .sw{appearance:none!important;-webkit-appearance:none!important;width:50px!important;height:24px!important;border-radius:99px!important;background:color-mix(in srgb,var(--ink) 25%,transparent)!important;border:0!important;position:relative;cursor:pointer;margin:0!important;padding:0!important;box-shadow:none!important}
+.nc .sw{appearance:none!important;-webkit-appearance:none!important;width:48px!important;height:28px!important;border-radius:99px!important;background:var(--fill-2,color-mix(in srgb,var(--ink) 20%,transparent))!important;transition:background .25s;border:0!important;position:relative;cursor:pointer;margin:0!important;padding:0!important;box-shadow:none!important}
 .nc .sw::before{display:none!important}
-.nc .sw::after{content:""!important;-webkit-mask:none!important;mask:none!important;clip-path:none!important;position:absolute!important;top:3px!important;left:3px!important;width:28px!important;height:18px!important;border-radius:99px!important;background:#fff!important;transition:left .15s;transform:none!important;border:0!important;opacity:1!important}
-.nc .sw:checked{background:var(--switch,var(--ac))!important}.nc .sw:checked::after{left:19px!important}
+.nc .sw::after{content:""!important;-webkit-mask:none!important;mask:none!important;clip-path:none!important;position:absolute!important;top:2px!important;left:2px!important;width:24px!important;height:24px!important;box-shadow:0 2px 5px rgba(0,0,0,.18)!important;border-radius:99px!important;background:#fff!important;transition:left .32s cubic-bezier(.32,.72,0,1);transform:none!important;border:0!important;opacity:1!important}
+.nc .sw:checked{background:var(--switch,var(--ac))!important}.nc .sw:checked::after{left:22px!important}
 .nc .unit{display:flex;align-items:center;gap:8px}.nc .unit input{width:96px!important;text-align:right}
 .nc .set :is(input:not(.sw),select){height:38px;margin:0}
 .nc .cbi-page-actions{display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap}

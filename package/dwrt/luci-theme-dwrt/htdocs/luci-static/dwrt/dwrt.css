@@ -6,7 +6,7 @@
 
 /* ---------- 变量 ---------- */
 :root{
-	--page:#eef0f6;--thumb:rgba(255,255,255,.88);--switch:#28a745;--card:rgba(255,255,255,.62);--card-edge:rgba(255,255,255,.9);--lens:rgba(255,255,255,.62);--cell:#fff;--cell-2:#f2f2f6;--sheet:#f9f9fb;
+	--page:#eef0f6;--thumb:rgba(255,255,255,.88);--switch:#1fa855;--card:rgba(255,255,255,.62);--card-edge:rgba(255,255,255,.9);--lens:rgba(255,255,255,.62);--cell:#fff;--cell-2:#f2f2f6;--sheet:#f9f9fb;
 	--ink-1:#111;--ink-2:#55555b;--ink-3:#68686e;--ink-4:#8e8e93;
 	--accent:#1b64f2;--accent-fill:#1b64f2;--red:#c9252d;--red-fill:#d12c34;--green:#1f8a45;--orange:#a85a00;
 	--fill:rgba(118,118,128,.12);--fill-2:rgba(118,118,128,.2);
@@ -36,7 +36,7 @@
 	--primary:var(--accent);--text-strong:var(--ink-1);--muted-text:var(--ink-3);--surface-color:var(--cell)
 }
 :root[data-darkmode="true"]{
-	--page:#05060a;--thumb:rgba(255,255,255,.24);--switch:#30b655;--card:rgba(34,36,44,.58);--card-edge:rgba(255,255,255,.07);--lens:rgba(255,255,255,.12);--cell:#1c1c1e;--cell-2:#2c2c2e;--sheet:#1c1c1e;
+	--page:#05060a;--thumb:rgba(255,255,255,.24);--switch:#30d158;--card:rgba(34,36,44,.58);--card-edge:rgba(255,255,255,.07);--lens:rgba(255,255,255,.12);--cell:#1c1c1e;--cell-2:#2c2c2e;--sheet:#1c1c1e;
 	--ink-1:#fff;--ink-2:#c7c7cc;--ink-3:#a1a1a8;--ink-4:#7c7c82;
 	--accent:#4a9dff;--accent-fill:#0a6fe0;--red:#ff6b6d;--red-fill:#d5343a;--green:#3ecf6b;--orange:#ffa04d;
 	--fill:rgba(118,118,128,.26);--fill-2:rgba(118,118,128,.4);
@@ -94,6 +94,19 @@ hr{border-color:var(--row-line)}
 .dw-toggle,.dw-bar-title{display:none}
 #indicators{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 #indicators [data-indicator]{display:inline-flex;align-items:center;min-height:30px;padding:0 12px;border:1px solid var(--glass-rim);border-radius:var(--r-pill);background:var(--glass);backdrop-filter:var(--glass-fx);-webkit-backdrop-filter:var(--glass-fx);box-shadow:var(--shine),0 2px 10px rgba(20,30,70,.1);color:var(--ink-1);font-size:13px;font-weight:500;text-shadow:none;white-space:nowrap}
+/* 外观按钮和菜单 */
+.dw-look{position:relative;flex:none}
+.dw-look-btn{display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid var(--glass-rim);border-radius:50%;background:var(--glass);backdrop-filter:var(--glass-fx);-webkit-backdrop-filter:var(--glass-fx);box-shadow:var(--shine),0 2px 10px rgba(20,30,70,.1);color:var(--ink-1);cursor:pointer;transition:transform .28s var(--spring)}
+.dw-look-btn:active{transform:scale(.93)}
+.dw-look svg{width:18px;height:18px;display:block;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dw-look-menu{position:absolute;top:calc(100% + 8px);right:0;width:176px;padding:6px;border:1px solid var(--glass-rim);border-radius:var(--r-box);background:var(--glass-menu);backdrop-filter:var(--glass-fx);-webkit-backdrop-filter:var(--glass-fx);box-shadow:var(--shine),var(--shadow-float);transform-origin:calc(100% - 16px) 0;animation:dw-look-in .28s var(--spring)}
+.dw-look-menu[hidden]{display:none}
+@keyframes dw-look-in{from{opacity:0;transform:scale(.85)}}
+.dw-look-menu>button{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;margin:0;padding:0 10px;border:0;border-radius:calc(var(--r-box) - 6px);background:none;box-shadow:none;color:var(--ink-1);font:500 14px/20px var(--font-sans);text-align:left;cursor:pointer}
+.dw-look-menu>button:is(:hover,:focus-visible){background:var(--fill);box-shadow:none}
+.dw-look-menu>button>svg:last-child{margin-left:auto;color:var(--accent);visibility:hidden}
+.dw-look-menu>[aria-checked=true]>svg:last-child{visibility:visible}
+:is(.dw-look-btn,.dw-look-menu>button):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 #indicators [data-indicator][data-clickable]{cursor:pointer}
 #indicators [data-indicator="uci-changes"]{background:var(--accent-fill);border-color:transparent;color:#fff;font-weight:600}
 footer,.dw-main>footer{display:block;padding:8px 32px 24px;margin:0;border:0;text-align:center;color:var(--ink-4);font-size:12px}
@@ -109,8 +122,9 @@ footer,.dw-main>footer{display:block;padding:8px 32px 24px;margin:0;border:0;tex
 	.dw-scrolled .dw-bar::before{content:"";position:absolute;inset:0 0 -14px;z-index:-1;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);-webkit-mask:linear-gradient(#000 60%,transparent);mask:linear-gradient(#000 60%,transparent);background:linear-gradient(var(--page),transparent)}
 	.dw-toggle{display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid var(--glass-rim);border-radius:50%;background:var(--glass);backdrop-filter:var(--glass-fx);-webkit-backdrop-filter:var(--glass-fx);box-shadow:var(--shine),0 4px 14px rgba(20,30,70,.12);color:var(--ink-1)}
 	.dw-toggle:hover{box-shadow:var(--shine),0 4px 14px rgba(20,30,70,.12)}.dw-toggle:active{transform:scale(.93)}
-	.dw-bar-title{display:block;position:absolute;left:0;right:0;text-align:center;font-weight:600;font-size:17px;opacity:0;pointer-events:none;transition:opacity .2s;padding:0 100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+	.dw-bar-title{display:block;position:absolute;left:0;right:0;text-align:center;font-weight:600;font-size:17px;opacity:0;pointer-events:none;transition:opacity .2s;padding:0 128px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 	.dw-scrolled .dw-bar-title{opacity:1}
+	.dw-look-btn{width:44px;height:44px}.dw-look svg{width:20px;height:20px}.dw-look-menu>button{min-height:44px;font-size:16px}
 	.container{padding:4px 16px 24px}#maincontent h2{font-size:32px}
 }
 @media(prefers-reduced-transparency:reduce){:root{--glass:var(--cell)!important;--glass-solid:var(--sheet)!important;--glass-menu:var(--cell)!important;--card:var(--cell)!important;--glow:none!important;--glass-fx:none!important}}
@@ -175,19 +189,24 @@ select option{background:var(--cell);color:var(--ink-1)}select[multiple]{backgro
 .cbi-input-invalid,.cbi-value-error input{border-color:var(--red)!important;color:var(--red)!important}
 input[readonly],textarea[readonly]{opacity:.7}
 input[type=checkbox],input[type=radio]{width:20px;height:20px;vertical-align:middle;box-shadow:none}
-input[type=checkbox]::before,input[type=radio]::before{width:20px;height:20px;border:1.500px solid var(--ink-4);border-radius:6px;background:var(--cell);box-shadow:none}
+input[type=checkbox]::before,input[type=radio]::before{width:100%;height:100%;box-sizing:border-box;border:1.500px solid var(--ink-4);border-radius:30%;background:var(--cell);box-shadow:none}
 input[type=radio]::before{border-radius:50%}
 :is(input[type=checkbox],input[type=radio]):checked::before{background:var(--accent-fill);border-color:var(--accent-fill)}
-input[type=checkbox]::after,input[type=radio]::after{top:5px;left:5px}
+input[type=checkbox]::after,input[type=radio]::after{inset:25%;width:50%;height:50%}
 :is(input[type=checkbox],input[type=radio]):checked::after{background:#fff}
 input[type=checkbox]:focus::before,input[type=radio]:focus::before{box-shadow:none;border-color:var(--accent)!important}
+/* 有些插件用 !important 把勾选框定死成 15px 或改回系统样式，这里要用更高的优先级盖过去 */
+:root body input:is([type=checkbox],[type=radio]){appearance:none!important;-webkit-appearance:none!important}
 /* 表单里的勾选项都是「启用」类选项，用开关表示 */
-.cbi-value-field>.cbi-checkbox{padding:6px 0;line-height:0}
-.cbi-checkbox>input[type=checkbox]{width:56px;height:28px;border-radius:var(--r-pill);background:var(--fill-2);transition:background .25s}
-.cbi-checkbox>input[type=checkbox]::before{width:34px;height:24px;top:2px;left:2px;border:0;border-radius:var(--r-pill);background:#fff!important;box-shadow:0 2px 6px rgba(0,0,0,.22);transition:left .32s var(--spring)}
+.cbi-value-field>.cbi-checkbox{padding:10px 0 4px;line-height:0}
+:root .cbi-checkbox>input[type=checkbox][type]{width:48px!important;height:28px!important;min-width:48px!important;min-height:28px!important;max-width:none!important;max-height:none!important;margin:0!important;border-radius:var(--r-pill);background:var(--fill-2);cursor:pointer;transition:background .25s}
+.cbi-checkbox>input[type=checkbox]::before{width:24px;height:24px;top:2px;left:2px;border:0;border-radius:var(--r-pill);background:#fff!important;box-shadow:0 0 0 .5px rgba(0,0,0,.04),0 2px 5px rgba(0,0,0,.18);transition:left .32s var(--spring),width .32s var(--spring)}
 .cbi-checkbox>input[type=checkbox]::after{display:none}
-.cbi-checkbox>input[type=checkbox]:checked{background:#28a745}.cbi-checkbox>input[type=checkbox]:checked::before{left:20px}
-[data-darkmode=true] .cbi-checkbox>input[type=checkbox]:checked{background:#30b655}
+:root .cbi-checkbox>input[type=checkbox][type]:checked{background:var(--switch)}
+.cbi-checkbox>input[type=checkbox]:checked::before{left:22px}
+.cbi-checkbox>input[type=checkbox]:active:not(:disabled)::before{width:28px}.cbi-checkbox>input[type=checkbox]:checked:active:not(:disabled)::before{left:18px}
+.cbi-checkbox>input[type=checkbox]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+:root .cbi-checkbox>input[type=checkbox][type]:disabled{opacity:.45;cursor:not-allowed}.cbi-checkbox>input[type=checkbox]:disabled::before{opacity:1}
 
 .btn,.cbi-button,.cbi-button-neutral,input[type=button],input[type=submit],input[type=reset]{--default-btn-background:var(--fill);--on-color:var(--ink-1);min-height:36px;padding:7px 15px;border:0!important;border-radius:var(--r-pill);background:var(--fill)!important;color:var(--ink-1);font:600 14px/22px var(--font-sans);text-shadow:none;box-shadow:none;text-decoration:none;white-space:nowrap;transition:transform .28s var(--spring),filter .15s}
 :is(.btn,.cbi-button):hover{filter:brightness(.95);box-shadow:none;text-decoration:none;color:inherit}[data-darkmode=true] :is(.btn,.cbi-button):hover{filter:brightness(1.15)}

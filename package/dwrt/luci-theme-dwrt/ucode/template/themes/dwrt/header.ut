@@ -20,22 +20,54 @@
 	<head>
 		<meta charset="utf-8">
 		<title>{{ striptags(`${boardinfo.hostname ?? '?'}${dispatched?.title ? ` | ${_(dispatched.title)}` : ''}`) }}</title>
-		<script>
-			(function() {
-				var query = window.matchMedia('(prefers-color-scheme: dark)'),
-				    apply = function(m) { document.documentElement.setAttribute('data-darkmode', m.matches) };
-
-				query.addEventListener('change', apply);
-				apply(query);
-			})();
-		</script>
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 		<meta name="theme-color" content="#e3e9f8" media="(prefers-color-scheme: light)">
 		<meta name="theme-color" content="#0a1022" media="(prefers-color-scheme: dark)">
+		<script>
+			/* 外观：auto 跟随系统，light / dark 固定；存在浏览器里，页面画出来之前就要定好 */
+			(function() {
+				var key = 'dwrt-appearance', root = document.documentElement,
+				    query = window.matchMedia('(prefers-color-scheme: dark)'),
+				    metas = document.querySelectorAll('meta[name="theme-color"]'),
+				    mode = 'auto';
+
+				function read() {
+					try { mode = localStorage.getItem(key); } catch (e) {}
+					if (mode !== 'light' && mode !== 'dark')
+						mode = 'auto';
+				}
+
+				function apply() {
+					var dark = mode === 'auto' ? query.matches : mode === 'dark';
+					root.setAttribute('data-darkmode', dark);
+					metas.forEach(function(m) { m.content = dark ? '#0a1022' : '#e3e9f8'; });
+				}
+
+				window.dwAppearance = {
+					get: function() { return mode; },
+					set: function(value) {
+						mode = value;
+						try { value === 'auto' ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch (e) {}
+						apply();
+					}
+				};
+
+				query.addEventListener('change', apply);
+				window.addEventListener('storage', function(ev) {
+					if (ev.key === key || ev.key === null) {
+						read();
+						apply();
+						root.dispatchEvent(new Event('dw-appearance'));
+					}
+				});
+				read();
+				apply();
+			})();
+		</script>
 		<meta name="darkreader-lock">
 		<link rel="stylesheet" href="{{ media }}/base.css?v={{ version.luciversion }}">
 		<link rel="stylesheet" media="only screen and (max-device-width: 854px)" href="{{ media }}/base-mobile.css?v={{ version.luciversion }}">
-		<link rel="stylesheet" href="{{ media }}/dwrt.css?v={{ version.luciversion }}-11">
+		<link rel="stylesheet" href="{{ media }}/dwrt.css?v={{ version.luciversion }}-13">
 		<link rel="stylesheet" href="{{ media }}/icons.css?v={{ version.luciversion }}-1">
 		<link rel="icon" href="{{ media }}/logo.svg" sizes="any">
 		{% if (node?.css): %}
@@ -63,6 +95,7 @@
 			</button>
 			<span class="dw-bar-title">{{ dispatched?.title ? striptags(_(dispatched.title)) : hostname }}</span>
 			<div id="indicators"></div>
+			<div class="dw-look" id="dw-look"></div>
 		</div>
 
 		<div id="maincontent" class="container" role="main">

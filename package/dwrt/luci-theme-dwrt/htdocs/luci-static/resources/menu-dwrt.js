@@ -57,6 +57,76 @@ function slide(box) {
 	}
 }
 
+/* 右上角的外观菜单。读写和生效由 header.ut 里的 dwAppearance 负责 */
+const LOOKS = [
+	[ 'auto', '跟随系统', '<circle cx="12" cy="12" r="8.500"/><path d="M12 3.500a8.500 8.500 0 0 1 0 17z" fill="currentColor"/>' ],
+	[ 'light', '浅色', '<circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M18.700 5.300l-1.400 1.400M6.700 17.300l-1.400 1.400"/>' ],
+	[ 'dark', '深色', '<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>' ]
+];
+
+function setupLook() {
+	const box = document.querySelector('#dw-look'), look = window.dwAppearance;
+	if (!box || !look)
+		return;
+
+	const svg = path => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+	box.innerHTML = '<button type="button" class="dw-look-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="dw-look-menu"></button>' +
+		`<div class="dw-look-menu" id="dw-look-menu" role="menu" aria-label="外观" hidden>${LOOKS.map(([ id, name, path ]) =>
+			`<button type="button" role="menuitemradio" tabindex="-1" data-look="${id}">${svg(path)}<span>${name}</span>${svg('<path d="M5 12.500l4.500 4.500L19 7.500"/>')}</button>`).join('')}</div>`;
+
+	const [ button, menu ] = box.children, items = [ ...menu.children ];
+
+	const sync = () => {
+		const [ id, name, path ] = LOOKS.find(x => x[0] === look.get());
+		button.innerHTML = svg(path);
+		button.title = `外观：${name}`;
+		button.setAttribute('aria-label', button.title);
+		items.forEach(x => x.setAttribute('aria-checked', String(x.dataset.look === id)));
+	};
+	const open = on => {
+		menu.hidden = !on;
+		button.setAttribute('aria-expanded', String(on));
+	};
+	const pick = id => {
+		const run = () => { look.set(id); sync(); };
+		open(false);
+		button.focus({ preventScroll: true });
+		if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+			document.startViewTransition(run);
+		else
+			run();
+	};
+
+	button.addEventListener('click', () => {
+		open(menu.hidden);
+		if (!menu.hidden)
+			items.find(x => x.getAttribute('aria-checked') === 'true').focus({ preventScroll: true });
+	});
+	menu.addEventListener('click', ev => {
+		const item = ev.target.closest('[data-look]');
+		if (item)
+			pick(item.dataset.look);
+	});
+	box.addEventListener('keydown', ev => {
+		if (menu.hidden)
+			return;
+		const at = items.indexOf(document.activeElement), n = items.length;
+		const to = { ArrowDown: (at + 1) % n, ArrowUp: (at + n - 1) % n, Home: 0, End: n - 1 }[ev.key];
+		if (to != null) {
+			ev.preventDefault();
+			items[to].focus();
+		}
+		else if (ev.key === 'Escape') {
+			open(false);
+			button.focus();
+		}
+	});
+	box.addEventListener('focusout', ev => { if (ev.relatedTarget && !box.contains(ev.relatedTarget)) open(false); });
+	document.addEventListener('pointerdown', ev => { if (!box.contains(ev.target)) open(false); });
+	document.documentElement.addEventListener('dw-appearance', sync);
+	sync();
+}
+
 function watchSegments() {
 	const add = node => {
 		if (node.nodeType !== 1)
@@ -79,6 +149,7 @@ function watchSegments() {
 
 return baseclass.extend({
 	__init__() {
+		setupLook();
 		ui.menu.load().then(tree => this.render(tree));
 	},
 

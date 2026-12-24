@@ -30,12 +30,13 @@
 			})();
 		</script>
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-		<meta name="theme-color" content="#f2f2f6" media="(prefers-color-scheme: light)">
-		<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+		<meta name="theme-color" content="#e3e9f8" media="(prefers-color-scheme: light)">
+		<meta name="theme-color" content="#0a1022" media="(prefers-color-scheme: dark)">
 		<meta name="darkreader-lock">
 		<link rel="stylesheet" href="{{ media }}/base.css?v={{ version.luciversion }}">
 		<link rel="stylesheet" media="only screen and (max-device-width: 854px)" href="{{ media }}/base-mobile.css?v={{ version.luciversion }}">
-		<link rel="stylesheet" href="{{ media }}/dwrt.css?v={{ version.luciversion }}-3">
+		<link rel="stylesheet" href="{{ media }}/dwrt.css?v={{ version.luciversion }}-6">
+		<link rel="stylesheet" href="{{ media }}/icons.css?v={{ version.luciversion }}-1">
 		<link rel="icon" href="{{ media }}/logo.svg" sizes="any">
 		{% if (node?.css): %}
 		<link rel="stylesheet" href="{{ resource }}/{{ node.css }}">

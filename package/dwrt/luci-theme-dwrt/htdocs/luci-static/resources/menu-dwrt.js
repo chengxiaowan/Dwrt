@@ -20,6 +20,63 @@ function icon(name) {
 	return span;
 }
 
+/*
+ * 分段标签的滑块。位置写进 CSS 变量，由 dwrt.css 画出并过渡。
+ * 页面脚本只管切换选中项，这里负责跟过去。
+ */
+const SEGMENTS = '.tabs, .cbi-tabmenu, .nc .seg';
+const sized = new ResizeObserver(list => list.forEach(e => slide(e.target)));
+
+function slide(box) {
+	const on = box.querySelector(':scope > .active, :scope > .cbi-tab, :scope > [aria-pressed="true"]');
+
+	/* 还没显示出来时量不到宽度，等 ResizeObserver 再叫 */
+	if (!on?.offsetWidth)
+		return;
+
+	const x = `${on.offsetLeft}px`, moved = box.classList.contains('dw-seg-move') && box.style.getPropertyValue('--seg-x') !== x;
+
+	box.style.setProperty('--seg-x', x);
+	box.style.setProperty('--seg-w', `${on.offsetWidth}px`);
+
+	if (moved) {
+		/* 重新触发水滴动画 */
+		box.classList.remove('dw-seg-go');
+		void box.offsetWidth;
+		box.classList.add('dw-seg-go');
+	}
+
+	if (!box.classList.contains('dw-seg')) {
+		/* 第一次直接就位，之后才有动画 */
+		box.classList.add('dw-seg');
+		box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2;
+		requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('dw-seg-move')));
+	}
+	else if (box.scrollWidth > box.clientWidth) {
+		box.scrollTo({ left: on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+	}
+}
+
+function watchSegments() {
+	const add = node => {
+		if (node.nodeType !== 1)
+			return;
+		for (const box of [ ...(node.matches(SEGMENTS) ? [ node ] : []), ...node.querySelectorAll(SEGMENTS) ])
+			sized.observe(box);
+	};
+	new MutationObserver(list => {
+		const changed = new Set();
+		for (const m of list) {
+			if (m.type === 'childList')
+				m.addedNodes.forEach(add);
+			else if (m.target.parentNode?.matches?.(SEGMENTS))
+				changed.add(m.target.parentNode);
+		}
+		changed.forEach(slide);
+	}).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: [ 'class', 'aria-pressed' ] });
+	add(document.body);
+}
+
 return baseclass.extend({
 	__init__() {
 		ui.menu.load().then(tree => this.render(tree));
@@ -45,6 +102,7 @@ return baseclass.extend({
 			this.renderTabs(node, url, 3);
 
 		this.setupDrawer();
+		watchSegments();
 	},
 
 	renderMain(mode, path) {
@@ -94,6 +152,16 @@ return baseclass.extend({
 			return E('li', { 'class': `tabmenu-item-${item.name}${on ? ' active' : ''}` }, [ E('a', { 'href': L.url(url, item.name), 'aria-current': on ? 'page' : null }, [ _(item.title) ]) ]);
 		})));
 		box.style.display = '';
+
+		/* 这一排是换页面的链接：先让滑块滑过去，新页面随后打开 */
+		const list = box.lastElementChild, mark = li => [ ...list.children ].forEach(x => x.classList.toggle('active', x === li));
+		const current = list.querySelector('.active');
+		list.addEventListener('click', ev => {
+			const li = ev.target.closest('li');
+			if (li && !ev.defaultPrevented && !ev.button && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey)
+				mark(li);
+		});
+		window.addEventListener('pageshow', ev => { if (ev.persisted) mark(current); });
 
 		if (active)
 			this.renderTabs(active, `${url}/${active.name}`, level + 1);

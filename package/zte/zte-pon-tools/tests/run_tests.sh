@@ -44,6 +44,12 @@ awk '/^--- / { on = 0 }
 "$tmp/test_olt_reboot"
 
 "$CC" -std=gnu11 -D_GNU_SOURCE -Wall -Wextra -Werror -O1 -g \
+	-I"$tmp/include" -I"$src" -o "$tmp/test_mgmt_vlan" \
+	"$here/test_mgmt_vlan.c" "$src/uci_cfg.c" "$src/omci_mib.c" \
+	"$src/omci_flow.c" -lm
+"$tmp/test_mgmt_vlan"
+
+"$CC" -std=gnu11 -D_GNU_SOURCE -Wall -Wextra -Werror -O1 -g \
 	-Wl,--wrap=ioctl \
 	-DZTE_PON_FTTR_STATE_PATH="\"$tmp/zte-pon-fttr.state\"" \
 	-DZTE_HOTPLUG_DIR="\"$tmp/hotplug.d\"" \
@@ -52,3 +58,8 @@ awk '/^--- / { on = 0 }
 	"$src/omci_flow.c" "$src/epon_oam.c" "$src/pon_peers.c" \
 	"$src/fttr_event.c" -lm
 "$tmp/test_epon_reset"
+
+"$CC" -std=gnu11 -D_GNU_SOURCE -Wall -Wextra -Werror -O1 -g \
+	-I"$tmp/include" -I"$src" -o "$tmp/test_omci_redact" \
+	"$here/test_omci_redact.c" "$src/uci_cfg.c" "$src/pon_peers.c" -lm
+"$tmp/test_omci_redact"

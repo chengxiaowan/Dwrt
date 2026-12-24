@@ -1,0 +1,14 @@
+{# 改自 luci-theme-bootstrap，Apache License 2.0 -#}
+		{% if (!blank_page): %}
+		</div>
+		<footer>
+			{{ version.distname }} {{ version.distversion }} ({{ version.distrevision }})
+			{% if (lua_active): %}
+				· {{ _('Lua compatibility mode active') }}
+			{% endif %}
+		</footer>
+		</div>
+		<script>L.require('menu-dwrt')</script>
+		{% endif %}
+	</body>
+</html>

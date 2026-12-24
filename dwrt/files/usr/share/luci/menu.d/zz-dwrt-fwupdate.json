@@ -1,0 +1,8 @@
+{
+	"admin/system/fwupdate": {
+		"action": {
+			"type": "view",
+			"path": "dwrt/fwupdate"
+		}
+	}
+}

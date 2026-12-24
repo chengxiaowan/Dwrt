@@ -1,0 +1,13 @@
+{
+	"admin/network/zte-sqm": {
+		"action": {
+			"type": "view",
+			"path": "network/zte-sqm"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-zte-sqm"
+			]
+		}
+	}
+}

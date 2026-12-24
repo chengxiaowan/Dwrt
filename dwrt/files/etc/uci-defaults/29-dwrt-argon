@@ -1,8 +1,0 @@
-#!/bin/sh
-# 提前登记 Argon 主题：30_luci-theme-argon 首次登记时会把自己设为当前主题，
-# 已登记则不会。默认主题保持 Design，升级时也不改动用户选择的主题。
-uci -q get luci.themes.Argon >/dev/null || {
-	uci -q set luci.themes.Argon=/luci-static/argon
-	uci -q commit luci
-}
-exit 0

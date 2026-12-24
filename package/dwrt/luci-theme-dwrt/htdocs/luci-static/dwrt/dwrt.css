@@ -37,7 +37,7 @@
 }
 :root[data-darkmode="true"]{
 	--page:#05060a;--thumb:rgba(255,255,255,.24);--switch:#30d158;--card:rgba(34,36,44,.58);--card-edge:rgba(255,255,255,.07);--lens:rgba(255,255,255,.12);--cell:#1c1c1e;--cell-2:#2c2c2e;--sheet:#1c1c1e;
-	--ink-1:#fff;--ink-2:#c7c7cc;--ink-3:#a1a1a8;--ink-4:#7c7c82;
+	--ink-1:#fff;--ink-2:#d8d8de;--ink-3:#bababf;--ink-4:#98989f;
 	--accent:#4a9dff;--accent-fill:#0a6fe0;--red:#ff6b6d;--red-fill:#d5343a;--green:#3ecf6b;--orange:#ffa04d;
 	--fill:rgba(118,118,128,.26);--fill-2:rgba(118,118,128,.4);
 	--hairline:rgba(255,255,255,.06);--row-line:rgba(255,255,255,.1);

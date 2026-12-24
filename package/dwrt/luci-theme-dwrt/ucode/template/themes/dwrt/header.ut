@@ -67,7 +67,7 @@
 		<meta name="darkreader-lock">
 		<link rel="stylesheet" href="{{ media }}/base.css?v={{ version.luciversion }}">
 		<link rel="stylesheet" media="only screen and (max-device-width: 854px)" href="{{ media }}/base-mobile.css?v={{ version.luciversion }}">
-		<link rel="stylesheet" href="{{ media }}/dwrt.css?v={{ version.luciversion }}-13">
+		<link rel="stylesheet" href="{{ media }}/dwrt.css?v={{ version.luciversion }}-14">
 		<link rel="stylesheet" href="{{ media }}/icons.css?v={{ version.luciversion }}-1">
 		<link rel="icon" href="{{ media }}/logo.svg" sizes="any">
 		{% if (node?.css): %}

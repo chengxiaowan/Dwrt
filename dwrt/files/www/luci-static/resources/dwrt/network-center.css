@@ -114,6 +114,7 @@
 .nc-ov .kv em{font-style:normal;font-weight:600;color:var(--ac);margin-left:8px}
 .nc-ov .ports{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:14px 0}
 .nc-ov .port{display:flex;flex-direction:column;align-items:center;text-align:center;opacity:.55}.nc-ov .port.on{opacity:1}
+:root[data-darkmode=true] .nc-ov .port:not(.on){opacity:.75}:root[data-darkmode=true] .nc-ov .go{opacity:.85}
 .nc-ov .port svg{width:26px;height:26px;margin-bottom:6px;stroke-width:1.6}.nc-ov .port.on svg{color:var(--ac)}.nc-ov .port b{font-weight:600}.nc-ov .slow{color:var(--warn);font-weight:600}
 /* 网络中心 */
 .nc-ov .li[role=button]{cursor:pointer}

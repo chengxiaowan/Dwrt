@@ -1,0 +1,31 @@
+{
+	"dwrt-network-center": {
+		"description": "Dwrt network center: live traffic, devices, apps, audit records and common SQM settings",
+		"read": {
+			"cgi-io": [ "exec" ],
+			"file": {
+				"/usr/sbin/sqm-npu-ctl mac-snap": [ "exec" ],
+				"/usr/sbin/sqm-npu-ctl mac-snap *": [ "exec" ],
+				"/usr/sbin/sqm-npu-ctl connections": [ "exec" ],
+				"/tmp/run/sqm-npu-apps.json": [ "read" ]
+			},
+			"ubus": {
+				"network.device": [ "status" ],
+				"zte.audit": [ "list" ]
+			},
+			"uci": [ "sqm-npu", "zte_audit", "dwrt_center" ]
+		},
+		"write": {
+			"file": {
+				"/usr/sbin/sqm-npu-ctl host-limit *": [ "exec" ],
+				"/usr/sbin/sqm-npu-ctl apply": [ "exec" ],
+				"/etc/init.d/zte-audit reload": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "exec" ],
+				"uci": [ "commit" ]
+			},
+			"uci": [ "sqm-npu", "zte_audit", "dwrt_center" ]
+		}
+	}
+}

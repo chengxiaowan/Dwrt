@@ -1,0 +1,24 @@
+{
+	"admin/status/overview": {
+		"title": "Overview",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "dwrt/home"
+		},
+		"depends": {
+			"acl": [ "dwrt-home" ]
+		}
+	},
+	"admin/status/details": {
+		"title": "系统详情",
+		"order": 2,
+		"action": {
+			"type": "template",
+			"path": "admin_status/index"
+		},
+		"depends": {
+			"acl": [ "luci-mod-status-index" ]
+		}
+	}
+}

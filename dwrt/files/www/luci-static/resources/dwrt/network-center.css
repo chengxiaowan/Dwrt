@@ -205,3 +205,15 @@
 .nc-ov details{margin-top:20px}.nc-ov details textarea{width:100%;margin-top:10px;font:13px/1.6 ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow:auto;resize:vertical}
 .nc-ov .cbi-page-actions .sp{flex:1}
 @media(max-width:760px){.nc-ov .stk{align-items:stretch}.nc-ov .set.w :is(.wide,select){width:100%!important;max-width:none}.nc-ov .li:is(.act,.more1,.ev)::before,.nc-ov #sub .li:has(>.gr:first-child)::before,.nc-ov #rx .li:has(>.gr:first-child)::before{left:16px!important}.nc-ov .li.act select{flex:none;max-width:7.5em}}
+/* 应用页的环形图。八个分类颜色经过色觉差异检查，浅色和深色各一组 */
+.nc-ov{--h0:#a3a3ab;--h1:#257de0;--h2:#f47230;--h3:#00b894;--h4:#f2a600;--h5:#ee7fac;--h6:#008a17;--h7:#6a4ce2;--h8:#ec4647}
+:root:is([data-darkmode=true],[data-argon-mode=dark]) .nc-ov{--h0:#7d7d86;--h1:#338ced;--h2:#e76624;--h3:#00a888;--h4:#d28e05;--h5:#e24d8b;--h6:#0aac23;--h7:#9887ef;--h8:#eb6263}
+/* 图和列表在同一张卡片里；图按六行列表的高度居中，展开分类、滚动时停在上方 */
+.nc-ov .cbi-section.share{display:grid;grid-template-columns:300px minmax(0,1fr);padding:0;overflow:clip}.nc-ov #al{padding:0 20px;border-left:1px solid var(--line)}
+.nc-ov #ag{position:sticky;top:16px;align-self:start;display:flex;flex-direction:column;justify-content:center;min-height:360px;padding:20px;text-align:center}.nc-ov #ag p{margin:16px 0 0}.nc-ov #ag .ring{margin:0 auto}
+.nc-ov .ring{position:relative;width:220px;max-width:100%;margin:auto}.nc-ov .ring svg{display:block;width:100%}.nc-ov .ring circle{transition:opacity .2s}.nc-ov .ring [data-cat]{cursor:pointer}.nc-ov .ring .dim{opacity:.3}
+.nc-ov .ring .mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}.nc-ov .ring .mid b{font-size:1.5rem;font-weight:700;line-height:1.3}
+.nc-ov .h0{stroke:var(--h0);background:var(--h0)}.nc-ov .h1{stroke:var(--h1);background:var(--h1)}.nc-ov .h2{stroke:var(--h2);background:var(--h2)}.nc-ov .h3{stroke:var(--h3);background:var(--h3)}.nc-ov .h4{stroke:var(--h4);background:var(--h4)}.nc-ov .h5{stroke:var(--h5);background:var(--h5)}.nc-ov .h6{stroke:var(--h6);background:var(--h6)}.nc-ov .h7{stroke:var(--h7);background:var(--h7)}.nc-ov .h8{stroke:var(--h8);background:var(--h8)}
+.nc-ov .cdot{flex:none;width:10px;height:10px;border-radius:50%}.nc-ov .cdot.unk{border:2px solid var(--h0)}.nc-ov .cat .pc{flex:0 0 3em;text-align:right;font-weight:600}
+@media(max-width:900px){.nc-ov .cbi-section.share{grid-template-columns:minmax(0,1fr)}.nc-ov #ag{position:static;min-height:0;padding-block:24px}.nc-ov #al{border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:760px){.nc-ov #al{padding-inline:16px}}

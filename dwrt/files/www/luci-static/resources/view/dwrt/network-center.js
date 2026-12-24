@@ -10,6 +10,7 @@
 'require dwrt.limits as limits';
 'require dwrt.flows as flows';
 'require dwrt.advanced as advanced';
+'require dwrt.donut as donut';
 
 /*
  * 网络中心：把 ZTE SQM 与行为审计的常用功能合到一页。
@@ -96,7 +97,7 @@ return view.extend({
 				return Promise.resolve();
 			const want = S.range;
 			return fs.exec_direct(CTL, [ 'mac-snap', ymd(today, want === 'week' ? -6 : -29), today ], 'json').then(r => {
-				if (S.range === want) { ranged = r; if (S.tab === 'apps') $('#al').innerHTML = catsFull(); }
+				if (S.range === want) { ranged = r; if (S.tab === 'apps') drawApps(); }
 			}).catch(fail);
 		}
 
@@ -126,12 +127,17 @@ return view.extend({
 			const l = categories(snap).slice(0, 6);
 			return l.length ? l.map(c => `<div class="li kv cm"><span>${catName(c.id)}</span>${meter(c.b / l[0].b * 100)}<span class="num mut v">${size(c.b)}</span></div>`).join('') : empty('今天还没有数据');
 		};
+		/* 没认出来的放最后，其余按流量排 */
+		const shareCats = src => { const l = categories(src); return l.filter(c => c.id).concat(l.filter(c => !c.id)); };
+		const appSrc = () => S.range === 'today' ? snap : ranged;
+		const ring = () => appSrc() ? donut.html(donut.build(categories(appSrc()))) : empty('正在读取…');
+		const drawApps = () => { $('#al').innerHTML = catsFull(); $('#ag').innerHTML = ring(); };
 		const catsFull = () => {
-			const src = S.range === 'today' ? snap : ranged;
+			const src = appSrc();
 			if (!src)
 				return empty('正在读取…');
-			const l = categories(src);
-			return l.length ? l.map(c => `<div class="li cat ${S.open === c.id ? 'open' : ''}" tabindex="0" role="button" aria-expanded="${S.open === c.id}" data-cat="${c.id}"><span class="gr"><b>${catName(c.id)}</b>${meter(c.b / l[0].b * 100)}</span><span class="stack3">${c.apps.filter(a => a.app_id).slice(0, 4).map(a => appIcon(a.app_id, appLabel(a), 'md')).join('')}</span><span class="num mut v">${size(c.b)}</span><i class="go"></i></div>` +
+			const l = shareCats(src), m = donut.build(l);
+			return l.length ? l.map(c => `<div class="li cat ${S.open === c.id ? 'open' : ''}" tabindex="0" role="button" aria-expanded="${S.open === c.id}" data-cat="${c.id}"><i class="cdot ${c.id ? `h${m.hue(c.id)}` : 'unk'}"></i><span class="gr"><b>${catName(c.id)}</b></span><span class="stack3">${c.apps.filter(a => a.app_id).slice(0, 4).map(a => appIcon(a.app_id, appLabel(a), 'md')).join('')}</span><span class="num pc">${m.share(c)}</span><span class="num mut v">${size(c.b)}</span><i class="go"></i></div>` +
 				(S.open === c.id ? `<div class="sub">${c.apps.map(a => `<div ${n0(a.app_id) ? `class="tap" tabindex="0" role="button" data-lapp="${n0(a.app_id)}"` : ''}>${appIcon(a.app_id, appLabel(a), 'lg')}<span class="gr"><b>${esc(appLabel(a))}</b><span class="mut sm">${esc(Object.entries(a.by).sort((x, y) => y[1] - x[1]).slice(0, 3).map(x => x[0]).join('、'))}</span></span>${limTag(n0(a.app_id), 0)}<span class="num mut">${size(a.b)}</span>${n0(a.app_id) ? '<i class="go"></i>' : '<i class="gap"></i>'}</div>`).join('')}${c.id ? `<div><button type="button" class="link" data-lcat="${c.id}">给「${catName(c.id)}」整类限速</button>${limTag(0, c.id)}</div>` : ''}</div>` : '')).join('') : empty('这段时间没有数据');
 		};
 		const limTag = (app, cat) => { const l = limits.list().filter(x => (app || cat) && limits.same(x, app, cat)); return l.length ? `<span class="tag">${l.some(x => !x.mac) ? '已限速' : `${l.length} 台限速`}</span>` : ''; };
@@ -387,7 +393,7 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 				const d = devices.find(x => x.mac === S.dev);
 				return d ? detail(d) : `<div class="filters"><input type="text" class="cbi-input-text" id="dq" placeholder="搜索设备名或 IP" aria-label="搜索设备" value="${esc(S.q)}">${seg('排序', 'sort', [ [ 'rate', '网速' ], [ 'day', '流量' ], [ 'name', '名称' ] ], S.sort)}</div><div id="dl">${devRows()}</div>`;
 			},
-			apps: () => `<div class="filters">${seg('时间范围', 'range', [ [ 'today', '今天' ], [ 'week', '最近 7 天' ], [ 'month', '最近 30 天' ] ], S.range)}</div><div class="cbi-section" id="al">${catsFull()}</div>`,
+			apps: () => `<div class="filters">${seg('时间范围', 'range', [ [ 'today', '今天' ], [ 'week', '最近 7 天' ], [ 'month', '最近 30 天' ] ], S.range)}</div><div class="cbi-section share"><div id="ag">${ring()}</div><div id="al">${catsFull()}</div></div>`,
 			logs: () => `<div class="filters">${seg('查看', 'lv', [ [ 'recs', '访问记录' ], [ 'live', '实时连接' ] ], S.lv)}</div>${S.lv === 'live' ? liveView() : recsView()}`,
 			rules: () => `${rulesOff()}${rules.list().length ? `<div class="filters end"><span class="mut">点规则可以修改</span><button type="button" class="btn cbi-button cbi-button-positive important" data-act="addrule">添加规则</button></div>` : ''}<div id="rl">${ruleRows()}</div><div id="rx">${extras()}</div>`,
 			conf: () => S.sub ? `<button type="button" class="link back" data-act="conf"><i class="go"></i>设置</button><div class="subt">${SUBS[S.sub]}</div><div id="sub"></div>` : conf()
@@ -403,6 +409,7 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 			});
 			head();
 			$('#body').innerHTML = views[S.tab]();
+			if ($('#ag')) donut.hover($('#ag'), () => donut.build(categories(appSrc() ?? {})));
 			$('#sub')?.replaceChildren(advanced.page(S.sub, env));
 			chart(true);
 		}
@@ -465,8 +472,10 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 				}
 				else if (S.tab === 'logs' && S.lv === 'live')
 					return showLive();
-				else if (S.tab === 'apps' && S.range === 'today')
+				else if (S.tab === 'apps' && S.range === 'today') {
 					set('#al', catsFull);
+					set('#ag', ring);
+				}
 			});
 		}
 
@@ -478,11 +487,11 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 			e.preventDefault();
 			if (D.tab) go(D.tab);
 			else if (D.dev) openDevice(D.dev);
-			else if (D.cat) { S.open = S.open === +D.cat ? -1 : +D.cat; $('#al').innerHTML = catsFull(); }
+			else if (D.cat) { S.open = S.open === +D.cat ? -1 : +D.cat; drawApps(); }
 			else if (D.down != null && cur) setLimit(cur, 'down', +D.down);
 			else if (D.up != null && cur) setLimit(cur, 'up', +D.up);
 			else if (D.sort) { S.sort = D.sort; press(t); $('#dl').innerHTML = devRows(); }
-			else if (D.range) { S.range = D.range; press(t); loadRange(); $('#al').innerHTML = catsFull(); }
+			else if (D.range) { S.range = D.range; press(t); loadRange(); drawApps(); }
 			else if (D.logs) { S.ld = D.logs; S.lq = ''; S.lc = ''; S.lv = 'recs'; records = []; go('logs'); }
 			else if (D.lv) { S.lv = D.lv; press(t); setTimeout(() => go('logs'), 0); }
 			else if (D.fs) { S.fs = D.fs; press(t); $('#fl').innerHTML = flowRows(); }

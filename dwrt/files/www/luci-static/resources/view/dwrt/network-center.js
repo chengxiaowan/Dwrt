@@ -10,6 +10,12 @@
 'require dwrt.limits as limits';
 'require dwrt.flows as flows';
 'require dwrt.advanced as advanced';
+'require dwrt.donut as donut';
+'require dwrt.topology as topology';
+'require dwrt.health as health';
+'require dwrt.trend as trend';
+'require dwrt.events as events';
+'require dwrt.device as device';
 
 /*
  * 网络中心：把 ZTE SQM 与行为审计的常用功能合到一页。
@@ -23,7 +29,7 @@ const callCommit = rpc.declare({ object: 'uci', method: 'commit', params: [ 'con
 const { CTL, PERIOD, CATS, TYPES, esc, n0, pad, split, rt, size, ago } = util;
 const PAGE = 100;
 
-const TABS = [ [ 'home', '总览' ], [ 'devs', '设备' ], [ 'apps', '应用' ], [ 'logs', '上网记录' ], [ 'rules', '管控' ], [ 'conf', '设置' ] ];
+const TABS = [ [ 'home', '总览' ], [ 'topo', '拓扑' ], [ 'devs', '设备' ], [ 'apps', '应用' ], [ 'logs', '上网记录' ], [ 'rules', '管控' ], [ 'conf', '设置' ] ];
 const limText = l => [ l.down ? `下行 ${l.down / 1000}` : '', l.up ? `上行 ${l.up / 1000}` : '' ].filter(Boolean).join(' / ') + ' Mbps';
 const fail = e => ui.addNotification(null, E('p', {}, [ `操作失败：${e?.message ?? e}` ]), 'danger');
 const okay = m => ui.addTimeLimitedNotification(null, E('p', {}, [ m ]), 3000, 'info');
@@ -47,7 +53,8 @@ return view.extend({
 	load() {
 		return Promise.all([
 			util.load(),
-			L.resolveDefault(uci.load('zte_audit'))
+			L.resolveDefault(uci.load('zte_audit')),
+			L.resolveDefault(uci.load('dhcp'))
 		]);
 	},
 
@@ -56,12 +63,14 @@ return view.extend({
 		const kit = util.kit(data[0]), { icon, catName, appLabel, appIcon, appTag, catOf, categories } = kit;
 		let appTable = data[0][2]?.apps ?? {};
 		const appName = id => appTable[id]?.name ?? `应用 ${id}`;
-		const live = util.live(), hist = live.hist, flow = flows.tracker();
+		const live = util.live(), hist = live.hist, flow = flows.tracker(), topo = topology.make({ devices: () => devices, kit, open: mac => openDevice(mac) });
 		let conns = {}, devices = [], snap = {}, ranged = null, records = [], recTotal = 0, recSeq = 0, detailRecs = null, error = '';
 
 		const root = util.root('nc-ov');
 		const $ = s => root.querySelector(s);
-		const chart = util.plot(() => $('#chart'), hist);
+		const livePlot = util.plot(() => $('#chart'), hist), trends = trend.make(() => $('#chart')), well = health.make(), news = events.make(() => devices, kit), wk = device.week();
+		/* 3 分钟用实时数据，更长的时间范围用后台记录 */
+		const chart = force => trends.span === 'live' ? livePlot(force) : force ? trends.draw() : trends.load();
 
 		/* ---------- 数据 ---------- */
 		const refresh = () => live.refresh().then(() => { ({ devices, snap, conns, error } = live); flow.feed(conns, Date.now()); });
@@ -96,7 +105,7 @@ return view.extend({
 				return Promise.resolve();
 			const want = S.range;
 			return fs.exec_direct(CTL, [ 'mac-snap', ymd(today, want === 'week' ? -6 : -29), today ], 'json').then(r => {
-				if (S.range === want) { ranged = r; if (S.tab === 'apps') $('#al').innerHTML = catsFull(); }
+				if (S.range === want) { ranged = r; if (S.tab === 'apps') drawApps(); }
 			}).catch(fail);
 		}
 
@@ -126,12 +135,17 @@ return view.extend({
 			const l = categories(snap).slice(0, 6);
 			return l.length ? l.map(c => `<div class="li kv cm"><span>${catName(c.id)}</span>${meter(c.b / l[0].b * 100)}<span class="num mut v">${size(c.b)}</span></div>`).join('') : empty('今天还没有数据');
 		};
+		/* 没认出来的放最后，其余按流量排 */
+		const shareCats = src => { const l = categories(src); return l.filter(c => c.id).concat(l.filter(c => !c.id)); };
+		const appSrc = () => S.range === 'today' ? snap : ranged;
+		const ring = () => appSrc() ? donut.html(donut.build(categories(appSrc()))) : empty('正在读取…');
+		const drawApps = () => { $('#al').innerHTML = catsFull(); $('#ag').innerHTML = ring(); };
 		const catsFull = () => {
-			const src = S.range === 'today' ? snap : ranged;
+			const src = appSrc();
 			if (!src)
 				return empty('正在读取…');
-			const l = categories(src);
-			return l.length ? l.map(c => `<div class="li cat ${S.open === c.id ? 'open' : ''}" tabindex="0" role="button" aria-expanded="${S.open === c.id}" data-cat="${c.id}"><span class="gr"><b>${catName(c.id)}</b>${meter(c.b / l[0].b * 100)}</span><span class="stack3">${c.apps.filter(a => a.app_id).slice(0, 4).map(a => appIcon(a.app_id, appLabel(a), 'md')).join('')}</span><span class="num mut v">${size(c.b)}</span><i class="go"></i></div>` +
+			const l = shareCats(src), m = donut.build(l);
+			return l.length ? l.map(c => `<div class="li cat ${S.open === c.id ? 'open' : ''}" tabindex="0" role="button" aria-expanded="${S.open === c.id}" data-cat="${c.id}"><i class="cdot ${c.id ? `h${m.hue(c.id)}` : 'unk'}"></i><span class="gr"><b>${catName(c.id)}</b></span><span class="stack3">${c.apps.filter(a => a.app_id).slice(0, 4).map(a => appIcon(a.app_id, appLabel(a), 'md')).join('')}</span><span class="num pc">${m.share(c)}</span><span class="num mut v">${size(c.b)}</span><i class="go"></i></div>` +
 				(S.open === c.id ? `<div class="sub">${c.apps.map(a => `<div ${n0(a.app_id) ? `class="tap" tabindex="0" role="button" data-lapp="${n0(a.app_id)}"` : ''}>${appIcon(a.app_id, appLabel(a), 'lg')}<span class="gr"><b>${esc(appLabel(a))}</b><span class="mut sm">${esc(Object.entries(a.by).sort((x, y) => y[1] - x[1]).slice(0, 3).map(x => x[0]).join('、'))}</span></span>${limTag(n0(a.app_id), 0)}<span class="num mut">${size(a.b)}</span>${n0(a.app_id) ? '<i class="go"></i>' : '<i class="gap"></i>'}</div>`).join('')}${c.id ? `<div><button type="button" class="link" data-lcat="${c.id}">给「${catName(c.id)}」整类限速</button>${limTag(0, c.id)}</div>` : ''}</div>` : '')).join('') : empty('这段时间没有数据');
 		};
 		const limTag = (app, cat) => { const l = limits.list().filter(x => (app || cat) && limits.same(x, app, cat)); return l.length ? `<span class="tag">${l.some(x => !x.mac) ? '已限速' : `${l.length} 台限速`}</span>` : ''; };
@@ -179,11 +193,11 @@ return view.extend({
 			app_limit: a => `限制了${a.app_name || a.cat_name || '一个应用'}的网速`,
 			quota_hit: () => '用完了今天的额度',
 			doh_guard: () => '拦截了加密 DNS 或代理',
-			pcdn_alert: a => `上传远多于下载，已传 ${n0(a.value)} MB，可能在做 P2P 或 PCDN`
+			pcdn_alert: a => `上传远多于下载，已传 ${n0(a.value)} MB。NAS 备份、网盘同步、BT 下载都会这样`
 		};
 		const eventRow = a => `<div class="li kv ev"><span class="gr"><b>${esc(a.hostname && a.hostname !== '*' ? a.hostname : who(String(a.mac ?? '').toLowerCase()))}</b><span class="mut sm">${esc((EVENTS[a.event] ?? (() => '触发了管控'))(a))}${a.n > 1 ? `，共 ${a.n} 次` : ''}</span></span><span class="mut sm v">${ago(n0(a.age_sec))}</span></div>`;
 		/* 同一台设备的同一种事件只留最近一条，后面写次数 */
-		const events = () => {
+		const audits = () => {
 			const by = new Map();
 			for (const a of (snap.audit ?? []).slice().sort((x, y) => n0(x.age_sec) - n0(y.age_sec))) {
 				const k = `${a.mac}|${a.event}|${n0(a.app_id)}`, e = by.get(k);
@@ -193,10 +207,10 @@ return view.extend({
 			return [ ...by.values() ];
 		};
 		const extras = () => {
-			const l = limits.list(), t = flow.temp(), ev = events().slice(0, 6), box = x => `<div class="cbi-section">${x}</div>`;
+			const l = limits.list(), t = flow.temp(), ev = audits().slice(0, 6), box = x => `<div class="cbi-section">${x}</div>`;
 			return (l.length ? group('应用限速', box(l.map(limRow).join('')), '<span class="mut sm">在「应用」里添加</span>') : '') +
 				(t.length ? group('临时限速', box(t.map(tempRow).join('')), '<span class="mut sm">30 分钟没有流量后自动取消</span>') : '') +
-				(ev.length ? group('最近动态', box(ev.map(eventRow).join(''))) : '');
+				(ev.length ? group('最近触发的管控', box(ev.map(eventRow).join(''))) : '');
 		};
 		function editLimit(app, cat, mac) {
 			const find = m => limits.list().find(l => limits.same(l, app, cat) && l.mac === m), tgt = app ? `app:${app}` : `cat:${cat}`, name = app ? appName(app) : catName(cat);
@@ -267,7 +281,26 @@ return view.extend({
 		}
 
 		const devFlows = d => flowList().filter(g => g.dev === d).slice(0, 4).map(g => flows.row(g, kit, capText)).join('') || empty('现在没有连接');
+		/* 网口从拓扑数据里来；同一网口下有 AP 时可以指定设备接在哪台下面 */
+		const whereRow = d => {
+			const p = topo.where(d), l = d.type === 'net' ? [] : topo.parents(d), cur = topo.via(d);
+			return !p ? '' : `<div class="li kv">${l.length ? `<label for="dv">接在哪里</label><select class="cbi-input-select v" id="dv">${[ [ '', `自动（${p}）` ], ...l.map(x => [ x.mac, x.name ]), [ 'port', '不经过 AP' ] ].map(([ v, t ]) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : `<span>接在哪里</span><span class="mut v">${esc(p)}</span>`}</div>`;
+		};
 		const limOf = (d, k) => d.lim?.[k] ?? 0;
+		/* 过去几天的数据要另外读，读完再换上 */
+		let weekOk = false;
+		const weekDays = () => { const t = snap.history?.today; return t ? Array.from({ length: 7 }, (_, i) => ymd(t, i - 6)) : []; };
+		const weekView = d => !weekDays().length ? empty('没有保存每日流量') : weekOk ? wk.html(wk.build(d, weekDays())) : empty('正在读取…');
+		function showWeek(mac) {
+			const put = () => {
+				const el = $('#wk'), d = devices.find(x => x.mac === mac);
+				if (S.dev !== mac || !el || !d) return;
+				el.innerHTML = weekView(d);
+				if (weekOk) wk.hover(el, () => wk.build(devices.find(x => x.mac === mac) ?? d, weekDays()));
+			};
+			return wk.load(weekDays()).then(() => { weekOk = true; put(); }, () => { if ($('#wk')) $('#wk').innerHTML = empty('没有读到历史流量'); });
+		}
+		const busiest = d => { const i = d.slots.reduce((m, v, k) => n0(v) > n0(d.slots[m]) ? k : m, 0); return n0(d.slots[i]) ? `最忙的是 ${pad(i >> 1)}:${i % 2 ? '30' : '00'} 起的半小时，${size(n0(d.slots[i]))}` : '今天还没有流量'; };
 		function detail(d) {
 			const lim = k => {
 				const cur = limOf(d, k) / 1000, set = k === 'down' ? [ 10, 50, 100, 300 ] : [ 5, 10, 20, 50 ];
@@ -278,13 +311,14 @@ return view.extend({
 			const tile = (id, t, v) => `<div class="cbi-section tile"><span class="tl">${t}</span><b class="num" id="${id}">${v}</b></div>`;
 			const max = Math.max(1, ...d.slots.map(n0)), used = d.apps.filter(a => n0(a.bytes) >= 1024);
 			return `<button type="button" class="link back" data-act="back"><i class="go"></i>全部设备</button>
-<div class="who">${icon(d)}<div><div class="nm">${esc(d.name)}</div><div class="mut num">${esc(d.ip)} · ${d.on ? '在线' : `${ago(d.idle)}用过网`}</div></div></div>
+<div class="who">${icon(d)}<div><div class="nm">${esc(d.name)}</div><div class="mut num">${esc(d.ip)} · ${d.on ? '在线' : `${ago(d.idle)}用过网`} · ${esc(d.mac.toUpperCase())}</div></div>${device.canWake(d) ? '<button type="button" class="btn cbi-button wake" data-act="wake">远程唤醒</button>' : ''}</div>
 <div class="tiles4">${tile('dd', '当前下载', unit(rt(d.down)))}${tile('du', '当前上传', unit(rt(d.up)))}${tile('dn', '今日下载', unit(size(d.day)))}${tile('dm', '今日上传', unit(size(d.dayUp)))}</div>
-<div class="cols">${group('限速', `<div class="cbi-section"><div class="li kv"><span>下载</span>${lim('down')}</div><div class="li kv"><span>上传</span>${lim('up')}</div></div>`, '<span class="mut sm">单位 Mbps，点一下立即生效</span>')}
-${group('设置', `<div class="cbi-section"><div class="li kv"><label for="dt">设备类型</label><select class="cbi-input-select v" id="dt">${Object.entries(TYPES).map(([ k, t ]) => `<option value="${k}" ${d.type === k ? 'selected' : ''}>${t[0]}</option>`).join('')}</select></div><div class="li kv"><span>MAC 地址</span><span class="num mut v">${esc(d.mac.toUpperCase())}</span></div></div>`)}</div>
+<div class="cols eq">${group('限速', `<div class="cbi-section"><div class="li kv"><span>下载</span>${lim('down')}</div><div class="li kv"><span>上传</span>${lim('up')}</div></div>`, '<span class="mut sm">单位 Mbps，点一下立即生效</span>')}
+${group('设置', `<div class="cbi-section"><div class="li kv"><label for="dt">设备类型</label><select class="cbi-input-select v" id="dt">${Object.entries(TYPES).map(([ k, t ]) => `<option value="${k}" ${d.type === k ? 'selected' : ''}>${t[0]}</option>`).join('')}</select></div>${whereRow(d)}<div class="li kv"><span>固定 IP</span><span class="v">${device.fixed(d.mac) ? `<span class="num mut">${esc(device.fixed(d.mac))}</span>` : ''}<button type="button" class="link" data-act="fix">${device.fixed(d.mac) ? '修改' : '设置'}</button></span></div></div>`)}</div>
 ${group('管控', `<div class="cbi-section">${rules.list().filter(r => r.mac === d.mac).map(ruleRow).join('') || '<div class="li kv"><span class="mut">没有限制这台设备</span></div>'}</div>`, `<button type="button" class="link" data-act="addrule">添加规则</button>`)}
 ${group('实时连接', `<div class="cbi-section" id="df">${devFlows(d)}</div>`, `<button type="button" class="link" data-flows="${esc(d.mac)}">全部连接</button>`)}
-${group('今天的用网时段', `<div class="cbi-section"><div class="hours">${Array.from({ length: 48 }, (_, i) => { const b = n0(d.slots[i]); return `<i class="${b ? '' : 'z'}" style="height:${b / max * 100}%" title="${pad(i >> 1)}:${i % 2 ? '30' : '00'} 起半小时：${b ? size(b) : '没有流量'}"></i>`; }).join('')}</div><div class="axis mut sm num"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></div>`)}
+<div class="cols eq">${group('最近 7 天', `<div class="cbi-section" id="wk">${weekView(d)}</div>`)}
+${group('今天的用网时段', `<div class="cbi-section"><div class="ln"><span class="num">${busiest(d)}</span></div><div class="hours">${Array.from({ length: 48 }, (_, i) => { const b = n0(d.slots[i]); return `<i class="${b ? '' : 'z'}" style="height:${b / max * 100}%" title="${pad(i >> 1)}:${i % 2 ? '30' : '00'} 起半小时：${b ? size(b) : '没有流量'}"></i>`; }).join('')}</div><div class="axis mut sm num"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></div>`)}</div>
 ${group('今天用过的应用', `<div class="cbi-section"><div class="tiles">${used.map(a => `<div>${appIcon(a.app_id, appLabel(a), 'xl')}<div><div class="nm" title="${esc(appLabel(a))}">${esc(appLabel(a))}</div><div class="mut sm num">${size(n0(a.bytes))}</div></div></div>`).join('') || '<div class="mut">今天还没有流量</div>'}</div></div>`)}
 ${group('最近访问', `<div class="cbi-section" id="dr">${detailRecs ? (detailRecs.map(recRow).join('') || empty(noLogs('最近没有记录'))) : empty('正在读取…')}</div>`, `<button type="button" class="link" data-logs="${esc(d.mac)}">全部记录</button>`)}`;
 		}
@@ -351,11 +385,12 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 				.then(reread)
 				.then(() => { S.busy = false; if (S.tab === 'conf') draw(); });
 		}
-		function setType(d, v) {
+		function setDev(d, k, v) {
 			if (!uci.get('dwrt_center', d.sid))
 				uci.add('dwrt_center', 'device', d.sid);
-			uci.set('dwrt_center', d.sid, 'type', v);
-			return uci.save().then(() => callCommit('dwrt_center')).then(() => { d.type = v; draw(); }).catch(fail);
+			if (v) uci.set('dwrt_center', d.sid, k, v);
+			else uci.unset('dwrt_center', d.sid, k);
+			return uci.save().then(() => callCommit('dwrt_center')).then(() => { if (k === 'type') d.type = v; draw(); }).catch(fail);
 		}
 		/* 只改按钮状态，不重画页面，滑块才能滑过去 */
 		function paintLimits() {
@@ -381,13 +416,14 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 		const recsView = () => `<div class="filters"><input type="text" class="cbi-input-text" id="lq" placeholder="搜索域名" aria-label="搜索域名" value="${esc(S.lq)}"><select class="cbi-input-select" id="ld" aria-label="设备"><option value="">全部设备</option>${devOpts(S.ld)}</select><select class="cbi-input-select" id="lc" aria-label="分类"><option value="">全部分类</option>${Object.entries(CATS).map(([ k, v ]) => `<option value="${k}" ${S.lc === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div><div class="cbi-section" id="ll">${logRows()}</div>`;
 		const liveView = () => `<div class="filters"><input type="text" class="cbi-input-text" id="fq" placeholder="搜索域名、IP 或端口" aria-label="搜索连接" value="${esc(S.fq)}"><select class="cbi-input-select" id="fd" aria-label="设备"><option value="">全部设备</option>${devOpts(S.fd)}</select>${seg('排序', 'fs', [ [ 'rate', '网速' ], [ 'size', '流量' ] ], S.fs)}</div><div class="cbi-section" id="fl">${flowRows()}</div><p class="mut sm hint" id="fn">${flowNote()}</p>`;
 		const views = {
-			home: () => `<div class="cbi-section now"><div class="rates" id="nowrate">${nowRate()}</div><div class="chart" id="chart"></div></div>
+			home: () => `<div id="hl">${well.html()}</div><div class="cbi-section now"><div class="rates" id="nowrate">${nowRate()}</div><div><div class="cr">${seg('时间范围', 'span', trends.SPANS, trends.span)}</div><div class="chart" id="chart"></div></div></div><div id="nw">${news.html()}</div>
 <div class="cols">${group('谁在占用网速', `<div class="cbi-section" id="top">${top()}</div>`)}${group('今天都用来做什么', `<div class="cbi-section" id="cats">${catsMini()}</div>`)}</div>`,
+			topo: () => `<div class="filters">${seg('显示方式', 'mode', topo.MODES, topo.mode)}</div><div id="tp">${topo.html()}</div>`,
 			devs: () => {
 				const d = devices.find(x => x.mac === S.dev);
 				return d ? detail(d) : `<div class="filters"><input type="text" class="cbi-input-text" id="dq" placeholder="搜索设备名或 IP" aria-label="搜索设备" value="${esc(S.q)}">${seg('排序', 'sort', [ [ 'rate', '网速' ], [ 'day', '流量' ], [ 'name', '名称' ] ], S.sort)}</div><div id="dl">${devRows()}</div>`;
 			},
-			apps: () => `<div class="filters">${seg('时间范围', 'range', [ [ 'today', '今天' ], [ 'week', '最近 7 天' ], [ 'month', '最近 30 天' ] ], S.range)}</div><div class="cbi-section" id="al">${catsFull()}</div>`,
+			apps: () => `<div class="filters">${seg('时间范围', 'range', [ [ 'today', '今天' ], [ 'week', '最近 7 天' ], [ 'month', '最近 30 天' ] ], S.range)}</div><div class="cbi-section share"><div id="ag">${ring()}</div><div id="al">${catsFull()}</div></div>`,
 			logs: () => `<div class="filters">${seg('查看', 'lv', [ [ 'recs', '访问记录' ], [ 'live', '实时连接' ] ], S.lv)}</div>${S.lv === 'live' ? liveView() : recsView()}`,
 			rules: () => `${rulesOff()}${rules.list().length ? `<div class="filters end"><span class="mut">点规则可以修改</span><button type="button" class="btn cbi-button cbi-button-positive important" data-act="addrule">添加规则</button></div>` : ''}<div id="rl">${ruleRows()}</div><div id="rx">${extras()}</div>`,
 			conf: () => S.sub ? `<button type="button" class="link back" data-act="conf"><i class="go"></i>设置</button><div class="subt">${SUBS[S.sub]}</div><div id="sub"></div>` : conf()
@@ -403,7 +439,9 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 			});
 			head();
 			$('#body').innerHTML = views[S.tab]();
+			if ($('#ag')) donut.hover($('#ag'), () => donut.build(categories(appSrc() ?? {})));
 			$('#sub')?.replaceChildren(advanced.page(S.sub, env));
+			if (S.tab === 'devs' && S.dev) showWeek(S.dev);
 			chart(true);
 		}
 		function head() {
@@ -421,6 +459,7 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 			S.tab = 'devs';
 			S.dev = mac;
 			detailRecs = null;
+			wk.reset();
 			draw();
 			root.scrollIntoView({ block: 'nearest' });
 			callRecords(8, 0, mac, '').then(r => {
@@ -431,11 +470,23 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 					$('#dr').innerHTML = detailRecs.map(recRow).join('') || empty(noLogs('最近没有记录'));
 			}).catch(fail);
 		}
+		const drawWell = () => { if ($('#hl')) $('#hl').innerHTML = well.html(); };
+		const drawNews = () => { if ($('#nw')) $('#nw').innerHTML = news.html(); };
+		const drawTopo = () => { if ($('#tp')) $('#tp').innerHTML = topo.html(); };
+		const showTopo = () => topo.refresh().then(drawTopo, fail);
 		function go(t) {
+			topo.close();
 			S.tab = t;
 			S.dev = '';
 			S.sub = '';
 			draw();
+			if (t === 'home') {
+				well.refresh().then(drawWell);
+				news.refresh().then(drawNews);
+				trends.load();
+			}
+			if (t === 'topo')
+				showTopo();
 			if (t === 'logs')
 				S.lv === 'live' ? showLive() : loadRecords();
 		}
@@ -449,7 +500,10 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 					set('#top', top);
 					set('#cats', catsMini);
 					chart();
+					return Promise.all([ well.refresh().then(n => { if (n) set('#hl', well.html); }), news.refresh().then(() => set('#nw', news.html)) ]);
 				}
+				else if (S.tab === 'topo')
+					return topo.refresh().then(() => set('#tp', topo.html));
 				else if (S.tab === 'devs' && S.dev) {
 					const d = devices.find(x => x.mac === S.dev);
 					if (d && $('#dd'))
@@ -465,24 +519,26 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 				}
 				else if (S.tab === 'logs' && S.lv === 'live')
 					return showLive();
-				else if (S.tab === 'apps' && S.range === 'today')
+				else if (S.tab === 'apps' && S.range === 'today') {
 					set('#al', catsFull);
+					set('#ag', ring);
+				}
 			});
 		}
 
 		root.addEventListener('click', e => {
-			const t = e.target.closest('[data-tab],[data-dev],[data-cat],[data-down],[data-up],[data-sort],[data-range],[data-act],[data-logs],[data-rule],[data-lv],[data-fs],[data-flow],[data-flows],[data-lapp],[data-lcat],[data-lim],[data-tdel],[data-sub]');
+			const t = e.target.closest('[data-tab],[data-dev],[data-cat],[data-down],[data-up],[data-sort],[data-range],[data-act],[data-logs],[data-rule],[data-lv],[data-fs],[data-flow],[data-flows],[data-lapp],[data-lcat],[data-lim],[data-tdel],[data-sub],[data-topo],[data-node],[data-mode],[data-span],[data-health]');
 			if (!t || t.disabled)
 				return;
 			const D = t.dataset, cur = devices.find(d => d.mac === S.dev);
 			e.preventDefault();
 			if (D.tab) go(D.tab);
 			else if (D.dev) openDevice(D.dev);
-			else if (D.cat) { S.open = S.open === +D.cat ? -1 : +D.cat; $('#al').innerHTML = catsFull(); }
+			else if (D.cat) { S.open = S.open === +D.cat ? -1 : +D.cat; drawApps(); }
 			else if (D.down != null && cur) setLimit(cur, 'down', +D.down);
 			else if (D.up != null && cur) setLimit(cur, 'up', +D.up);
 			else if (D.sort) { S.sort = D.sort; press(t); $('#dl').innerHTML = devRows(); }
-			else if (D.range) { S.range = D.range; press(t); loadRange(); $('#al').innerHTML = catsFull(); }
+			else if (D.range) { S.range = D.range; press(t); loadRange(); drawApps(); }
 			else if (D.logs) { S.ld = D.logs; S.lq = ''; S.lc = ''; S.lv = 'recs'; records = []; go('logs'); }
 			else if (D.lv) { S.lv = D.lv; press(t); setTimeout(() => go('logs'), 0); }
 			else if (D.fs) { S.fs = D.fs; press(t); $('#fl').innerHTML = flowRows(); }
@@ -493,6 +549,15 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 			else if (D.lim) { const l = limits.list().find(x => x.sid === D.lim); if (l) editLimit(l.app, l.cat, l.mac); }
 			else if (D.tdel) { t.disabled = true; ctl([ 'flow-limit', 'del', D.tdel ]).then(() => { okay('已取消限速'); return refresh(); }, fail).then(() => { if ($('#rx')) $('#rx').innerHTML = extras(); }); }
 			else if (D.sub) { S.sub = D.sub; draw(); root.scrollIntoView({ block: 'nearest' }); }
+			else if (D.health) { well.toggle(); drawWell(); $('[data-health]')?.focus({ preventScroll: true }); }
+			else if (D.span) { trends.span = D.span; press(t); if (D.span === 'live') livePlot(true); else trends.load(true); }
+			else if (D.node) topo.show(D.node);
+			else if (D.mode) { topo.mode = D.mode; press(t); drawTopo(); }
+			else if (D.topo) { topo.toggle(D.topo); drawTopo(); }
+			else if (D.act === 'evclear') news.clear().then(drawNews, fail);
+			else if (D.act === 'evall') { news.showAll(); drawNews(); }
+			else if (D.act === 'fix' && cur) device.fixDialog(cur, devices, m => { okay(m); setTimeout(() => { if (S.dev === cur.mac) draw(); }, 400); }, fail);
+			else if (D.act === 'wake' && cur) { t.disabled = true; device.wake(cur.mac).then(() => okay(`已向 ${cur.name} 发送唤醒信号。设备要支持并开启网络唤醒才会开机`), fail).then(() => { t.disabled = false; }); }
 			else if (D.act === 'conf') go('conf');
 			else if (D.rule) editRule(D.rule);
 			else if (D.act === 'addrule') editRule('', S.dev);
@@ -502,7 +567,7 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 			else if (D.act === 'reset') { cfg = readCfg(); S.dirty = false; draw(); }
 		});
 		root.addEventListener('keydown', e => {
-			if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.li[role=button],.tap')) { e.preventDefault(); e.target.click(); }
+			if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button]')) { e.preventDefault(); e.target.click(); }
 		});
 		let timer;
 		root.addEventListener('input', e => {
@@ -519,7 +584,8 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 			else if (t.id === 'lc') { S.lc = t.value; $('#ll').innerHTML = logRows(); }
 			else if (t.id === 'ld') { S.ld = t.value; loadRecords(); }
 			else if (t.id === 'lq') { S.lq = t.value; clearTimeout(timer); timer = setTimeout(() => loadRecords(), 300); }
-			else if (t.id === 'dt') { const d = devices.find(x => x.mac === S.dev); if (d) setType(d, t.value); }
+			else if (t.id === 'dt') { const d = devices.find(x => x.mac === S.dev); if (d) setDev(d, 'type', t.value); }
+			else if (t.id === 'dv') { const d = devices.find(x => x.mac === S.dev); if (d) setDev(d, 'via', t.value); }
 		});
 		window.addEventListener('resize', () => chart(true));
 

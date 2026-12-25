@@ -1,0 +1,20 @@
+#!/bin/sh
+# 安装固件内置的应用识别规则库，随固件更新；自己上传过规则库的，保留自己的。
+src=/usr/share/dwrt/oaf.db
+dst=/etc/sqm-npu/oaf.db
+[ -s "$src" ] || exit 0
+
+new="$(md5sum < "$src" | cut -c1-32)"
+if [ -s "$dst" ]; then
+	cur="$(md5sum < "$dst" | cut -c1-32)"
+	[ "$cur" = "$(uci -q get dwrt_center.oaf.md5)" ] || exit 0
+	[ "$cur" != "$new" ] || exit 0
+fi
+
+mkdir -p /etc/sqm-npu
+cp "$src" "$dst.tmp" && chmod 644 "$dst.tmp" && mv "$dst.tmp" "$dst" || exit 1
+[ -f /etc/config/dwrt_center ] || touch /etc/config/dwrt_center
+uci -q set dwrt_center.oaf=oaf
+uci -q set dwrt_center.oaf.md5="$new"
+uci -q commit dwrt_center
+exit 0

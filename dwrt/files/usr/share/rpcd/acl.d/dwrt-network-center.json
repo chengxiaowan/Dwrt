@@ -7,6 +7,8 @@
 				"/usr/sbin/sqm-npu-ctl mac-snap": [ "exec" ],
 				"/usr/sbin/sqm-npu-ctl mac-snap *": [ "exec" ],
 				"/usr/sbin/sqm-npu-ctl connections": [ "exec" ],
+				"/usr/sbin/bridge -j fdb show": [ "exec" ],
+				"/usr/sbin/bridge -j vlan show": [ "exec" ],
 				"/tmp/run/sqm-npu-apps.json": [ "read" ],
 				"/etc/sqm-npu/custom_oaf.cfg": [ "read" ],
 				"/etc/sqm-npu/oaf.db": [ "stat" ]
@@ -14,10 +16,15 @@
 			"ubus": {
 				"file": [ "read", "stat" ],
 				"network.device": [ "status" ],
-				"luci-rpc": [ "getHostHints" ],
+				"luci-rpc": [ "getHostHints", "getNetworkDevices", "getWirelessDevices" ],
+				"luci": [ "getCPUUsage", "getTempInfo" ],
+				"system": [ "info" ],
+				"tailscale": [ "get_status" ],
+				"network.interface": [ "dump" ],
+				"dwrt.net": [ "health", "traffic", "events" ],
 				"zte.audit": [ "list", "status" ]
 			},
-			"uci": [ "sqm-npu", "zte_audit", "dwrt_center" ]
+			"uci": [ "sqm-npu", "zte_audit", "dwrt_center", "dhcp" ]
 		},
 		"write": {
 			"cgi-io": [ "upload" ],
@@ -34,14 +41,16 @@
 				"/usr/sbin/sqm-npu-ctl apply": [ "exec" ],
 				"/etc/sqm-npu/custom_oaf.cfg": [ "write" ],
 				"/tmp/sqm-npu-oaf.db.upload": [ "write" ],
-				"/etc/init.d/zte-audit reload": [ "exec" ]
+				"/etc/init.d/zte-audit reload": [ "exec" ],
+				"/usr/bin/etherwake -b -i br-lan *": [ "exec" ]
 			},
 			"ubus": {
 				"file": [ "exec", "write" ],
 				"uci": [ "commit" ],
-				"zte.audit": [ "clear" ]
+				"zte.audit": [ "clear" ],
+				"dwrt.net": [ "clear" ]
 			},
-			"uci": [ "sqm-npu", "zte_audit", "dwrt_center" ]
+			"uci": [ "sqm-npu", "zte_audit", "dwrt_center", "dhcp" ]
 		}
 	}
 }

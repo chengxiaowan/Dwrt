@@ -1,14 +1,14 @@
 #!/usr/bin/ucode
 'use strict';
 /*
- * 宽带流量历史和网络健康检测，通过 ubus 对象 dwrt.net 提供给网络中心。
- * 全部放在内存里，不写闪存；重启后从头记录。
+ * 宽带流量历史、网络健康检测和事件提醒，通过 ubus 对象 dwrt.net 提供给网络中心。
+ * 都放在内存里，重启后从头记录；只有见过的设备 MAC 写进 /etc/config/dwrt_net，有新设备时才写一次。
  * 流量：每 5 秒一个点保留 1 小时，每分钟一个点保留 24 小时。检测：每 30 秒一轮。
  */
 import { init, run, interval, timer, process } from 'uloop';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
-import { readfile, mkdir, unlink, lsdir } from 'fs';
+import { readfile, mkdir, unlink, lsdir, popen, access } from 'fs';
 
 const STEP = 5, FAST = 720, SLOW = 1440, PER = 12, ROUND = 30, KEEP = 10;
 const T4 = [ '223.5.5.5', '119.29.29.29' ], T6 = '2400:3200::1', NAME = 'www.baidu.com';
@@ -80,6 +80,93 @@ function traffic(name) {
 	return { step: step * k, span: want * step, points: out };
 }
 
+/* ---------- 事件提醒 ---------- */
+const EVENTS = 50, KNOWN = 512, CONF = 'dwrt_net';
+let events = [], outage = null;
+function note(e) {
+	e.at = now();
+	push_to(events, e, EVENTS);
+	return e;
+}
+
+/* 断线：netifd 断开和连上时各发一次事件。outage 是还没恢复的那一条 */
+function wan_event(type, d) {
+	if (d?.interface != (wan?.interface ?? 'wan')) return;
+	if (d.action == 'ifdown' && !outage && wan?.up)
+		outage = note({ kind: 'wan' });
+	else if (d.action == 'ifup' && outage) {
+		outage.secs = int(now() - outage.at);
+		outage = null;
+	}
+	find_wan();
+}
+
+/* 网口降速：和同一网口上次的速率比，连续两轮都低才算，避开协商过程 */
+const rate = {}, dip = {};
+function check_ports() {
+	for (let d in lsdir('/sys/class/net', /^(lan|wan|eth)[0-9]*$/) ?? []) {
+		const s = num(`/sys/class/net/${d}/carrier`) == 1 ? num(`/sys/class/net/${d}/speed`) : null;
+		if (!(s > 0)) { delete dip[d]; continue; }
+		if (!rate[d] || s >= rate[d]) { rate[d] = s; delete dip[d]; }
+		else if (dip[d] != s) dip[d] = s;
+		else {
+			note({ kind: 'port', port: d, from: rate[d], to: s });
+			rate[d] = s;
+			delete dip[d];
+		}
+	}
+}
+
+/* 新设备：第一次运行时，先把近 30 天有流量记录的设备都算作见过 */
+let known = null;
+const day = t => { const d = localtime(t); return sprintf('%04d-%02d-%02d', d.year, d.mon, d.mday); };
+function past() {
+	const out = [];
+	if (!access('/usr/sbin/sqm-npu-ctl', 'x')) return out;
+	const f = popen(`/usr/sbin/sqm-npu-ctl mac-snap ${day(time() - 30 * 86400)} ${day(time())} 2>/dev/null`, 'r');
+	try { for (let c in json(f.read('all'))?.clients ?? []) push(out, lc(c.mac)); } catch (e) {}
+	f?.close();
+	return out;
+}
+function online() {
+	const names = {}, out = [];
+	for (let l in split(readfile('/tmp/dhcp.leases') ?? '', '\n')) {
+		const f = split(l, ' ');
+		if (length(f) >= 4 && f[3] != '*') names[lc(f[1])] = f[3];
+	}
+	for (let l in split(readfile('/proc/net/arp') ?? '', '\n')) {
+		const f = split(trim(l), /[ \t]+/);
+		if (length(f) >= 6 && f[2] == '0x2' && substr(f[5], 0, 3) == 'br-')
+			push(out, { mac: lc(f[3]), ip: f[0], name: names[lc(f[3])] });
+	}
+	return out;
+}
+function check_devices() {
+	const l = online();
+	let uci = null, first = false;
+	if (!known) {
+		uci = cursor();
+		const k = uci.get(CONF, 'seen', 'mac');
+		first = !k;
+		known = type(k) == 'array' ? k : k ? [ k ] : past();
+	}
+	const fresh = filter(l, d => !(d.mac in known));
+	if (!first && !length(fresh)) return;
+	uci ??= cursor();
+	const fixed = {};
+	uci.foreach('dhcp', 'host', h => { for (let m in type(h.mac) == 'array' ? h.mac : split(h.mac ?? '', ' ')) fixed[lc(m)] = true; });
+	for (let d in fresh) {
+		if (d.mac in known) continue;
+		push_to(known, d.mac, KNOWN);
+		if (!first && !fixed[d.mac])
+			note({ kind: 'new', mac: d.mac, ip: d.ip, name: d.name });
+	}
+	uci.set(CONF, 'seen', 'seen');
+	uci.set(CONF, 'seen', 'mac', known);
+	uci.commit(CONF);
+}
+const list_events = () => ({ events: map(events, e => ({ ...e, at: null, age: int(now() - e.at) })) });
+
 /* ---------- 检测 ---------- */
 const H = { at: null, v4: null, v6: null, dns: null }, rounds = [];
 let busy = 0;
@@ -132,6 +219,8 @@ function check_dns() {
 }
 function check() {
 	find_wan();
+	check_ports();
+	check_devices();
 	if (busy > 0) return;
 	if (!wan?.up) {
 		H.v4 = H.v6 = H.dns = null;
@@ -161,8 +250,11 @@ const health = () => ({
 
 bus.publish('dwrt.net', {
 	health: { args: {}, call: () => { const h = health(); if (wan?.up) h.wan.uptime = bus.call(`network.interface.${wan.interface}`, 'status')?.uptime; return h; } },
-	traffic: { args: { range: '' }, call: req => traffic(req.args.range) }
+	traffic: { args: { range: '' }, call: req => traffic(req.args.range) },
+	events: { args: {}, call: list_events },
+	clear: { args: {}, call: () => { events = outage ? [ outage ] : []; return {}; } }
 });
+const listen = bus.listener('network.interface', wan_event);
 
 find_wan();
 sample();

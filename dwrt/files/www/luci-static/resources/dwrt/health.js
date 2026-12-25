@@ -30,13 +30,13 @@ function judge(h) {
 }
 
 function make() {
-	let h = null, gone = false, open = false, at = 0;
+	let h = null, gone = false, denied = false, open = false, at = 0;
 
 	function refresh(force) {
 		if (!force && Date.now() - at < 15000)
 			return Promise.resolve(false);
 		at = Date.now();
-		return callHealth().then(r => { h = r; gone = !r?.wan; }, () => { gone = true; }).then(() => true);
+		return callHealth().then(r => { h = r; gone = !r?.wan; denied = false; }, e => { gone = true; denied = /-32002|denied/i.test(e?.message); }).then(() => true);
 	}
 	function rows() {
 		const { wan, v4, v6, dns } = h, on = wan.up, ports = (h.slow_ports ?? []).map(p => `${p.name.toUpperCase()} 只有 ${p.speed} Mbps`).join('，');
@@ -54,6 +54,8 @@ function make() {
 		];
 	}
 	function html() {
+		if (denied)
+			return '<div class="cbi-section hl"><div class="hs"><i class="dot off"></i><b>请重新登录</b><span class="mut sm">页面更新了，退出再登录一次才能读取网络检测数据</span></div></div>';
 		if (gone)
 			return '<div class="cbi-section hl"><div class="hs"><i class="dot off"></i><b>网络检测没有运行</b><span class="mut sm">后台程序 dwrt-netmon 没有响应</span></div></div>';
 		if (!h)

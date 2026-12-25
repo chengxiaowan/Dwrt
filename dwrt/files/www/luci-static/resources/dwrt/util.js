@@ -56,7 +56,7 @@ function load() {
 }
 
 const root = cls => E('div', { 'class': `nc cbi-map${/bootstrap/.test(L.env.media) ? ' nc-plain' : ''}${cls ? ` ${cls}` : ''}` });
-const css = () => E('link', { 'rel': 'stylesheet', 'href': `${L.resource('dwrt/network-center.css')}?v=15` });
+const css = () => E('link', { 'rel': 'stylesheet', 'href': `${L.resource('dwrt/network-center.css')}?v=16` });
 
 function kit(data) {
 	const appNames = data[2]?.apps ?? {}, icons = data[3]?.apps ? data[3] : null;

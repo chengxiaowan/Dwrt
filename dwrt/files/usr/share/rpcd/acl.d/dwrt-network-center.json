@@ -7,6 +7,8 @@
 				"/usr/sbin/sqm-npu-ctl mac-snap": [ "exec" ],
 				"/usr/sbin/sqm-npu-ctl mac-snap *": [ "exec" ],
 				"/usr/sbin/sqm-npu-ctl connections": [ "exec" ],
+				"/usr/sbin/bridge -j fdb show": [ "exec" ],
+				"/usr/sbin/bridge -j vlan show": [ "exec" ],
 				"/tmp/run/sqm-npu-apps.json": [ "read" ],
 				"/etc/sqm-npu/custom_oaf.cfg": [ "read" ],
 				"/etc/sqm-npu/oaf.db": [ "stat" ]
@@ -14,7 +16,11 @@
 			"ubus": {
 				"file": [ "read", "stat" ],
 				"network.device": [ "status" ],
-				"luci-rpc": [ "getHostHints" ],
+				"luci-rpc": [ "getHostHints", "getNetworkDevices", "getWirelessDevices" ],
+				"luci": [ "getCPUUsage", "getTempInfo" ],
+				"system": [ "info" ],
+				"tailscale": [ "get_status" ],
+				"network.interface": [ "dump" ],
 				"zte.audit": [ "list", "status" ]
 			},
 			"uci": [ "sqm-npu", "zte_audit", "dwrt_center" ]

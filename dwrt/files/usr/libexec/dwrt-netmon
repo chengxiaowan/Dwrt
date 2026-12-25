@@ -41,6 +41,21 @@ function find_wan() {
 
 /* ---------- 流量 ---------- */
 const fast = [], slow = [];
+
+/* 合并成 [ 平均下载, 平均上传, 最高下载, 最高上传 ]；整段都没有数据时是 null */
+function merge_points(l) {
+	let n = 0, r = [ 0, 0, 0, 0 ];
+	for (let p in l) {
+		if (!p) continue;
+		n++;
+		r[0] += p[0];
+		r[1] += p[1];
+		r[2] = max(r[2], p[2] ?? p[0]);
+		r[3] = max(r[3], p[3] ?? p[1]);
+	}
+	return n ? [ int(r[0] / n), int(r[1] / n), r[2], r[3] ] : null;
+}
+
 let last = null, bucket = [];
 function sample() {
 	const dev = wan?.l3_device, base = `/sys/class/net/${dev}/statistics/`;
@@ -57,19 +72,6 @@ function sample() {
 	}
 }
 
-/* 合并成 [ 平均下载, 平均上传, 最高下载, 最高上传 ]；整段都没有数据时是 null */
-function merge_points(l) {
-	let n = 0, r = [ 0, 0, 0, 0 ];
-	for (let p in l) {
-		if (!p) continue;
-		n++;
-		r[0] += p[0];
-		r[1] += p[1];
-		r[2] = max(r[2], p[2] ?? p[0]);
-		r[3] = max(r[3], p[3] ?? p[1]);
-	}
-	return n ? [ int(r[0] / n), int(r[1] / n), r[2], r[3] ] : null;
-}
 const RANGES = { '15m': [ fast, 180, 1, STEP ], '1h': [ fast, 720, 2, STEP ], '24h': [ slow, 1440, 5, STEP * PER ] };
 function traffic(name) {
 	const r = RANGES[name] ?? RANGES['15m'], want = r[1], k = r[2], step = r[3], l = slice(r[0], -want), out = [];

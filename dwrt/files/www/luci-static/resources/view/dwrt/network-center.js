@@ -12,6 +12,8 @@
 'require dwrt.advanced as advanced';
 'require dwrt.donut as donut';
 'require dwrt.topology as topology';
+'require dwrt.health as health';
+'require dwrt.trend as trend';
 
 /*
  * 网络中心：把 ZTE SQM 与行为审计的常用功能合到一页。
@@ -63,7 +65,9 @@ return view.extend({
 
 		const root = util.root('nc-ov');
 		const $ = s => root.querySelector(s);
-		const chart = util.plot(() => $('#chart'), hist);
+		const livePlot = util.plot(() => $('#chart'), hist), trends = trend.make(() => $('#chart')), well = health.make();
+		/* 3 分钟用实时数据，更长的时间范围用后台记录 */
+		const chart = force => trends.span === 'live' ? livePlot(force) : force ? trends.draw() : trends.load();
 
 		/* ---------- 数据 ---------- */
 		const refresh = () => live.refresh().then(() => { ({ devices, snap, conns, error } = live); flow.feed(conns, Date.now()); });
@@ -186,7 +190,7 @@ return view.extend({
 			app_limit: a => `限制了${a.app_name || a.cat_name || '一个应用'}的网速`,
 			quota_hit: () => '用完了今天的额度',
 			doh_guard: () => '拦截了加密 DNS 或代理',
-			pcdn_alert: a => `上传远多于下载，已传 ${n0(a.value)} MB，可能在做 P2P 或 PCDN`
+			pcdn_alert: a => `上传远多于下载，已传 ${n0(a.value)} MB。NAS 备份、网盘同步、BT 下载都会这样`
 		};
 		const eventRow = a => `<div class="li kv ev"><span class="gr"><b>${esc(a.hostname && a.hostname !== '*' ? a.hostname : who(String(a.mac ?? '').toLowerCase()))}</b><span class="mut sm">${esc((EVENTS[a.event] ?? (() => '触发了管控'))(a))}${a.n > 1 ? `，共 ${a.n} 次` : ''}</span></span><span class="mut sm v">${ago(n0(a.age_sec))}</span></div>`;
 		/* 同一台设备的同一种事件只留最近一条，后面写次数 */
@@ -394,7 +398,7 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 		const recsView = () => `<div class="filters"><input type="text" class="cbi-input-text" id="lq" placeholder="搜索域名" aria-label="搜索域名" value="${esc(S.lq)}"><select class="cbi-input-select" id="ld" aria-label="设备"><option value="">全部设备</option>${devOpts(S.ld)}</select><select class="cbi-input-select" id="lc" aria-label="分类"><option value="">全部分类</option>${Object.entries(CATS).map(([ k, v ]) => `<option value="${k}" ${S.lc === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div><div class="cbi-section" id="ll">${logRows()}</div>`;
 		const liveView = () => `<div class="filters"><input type="text" class="cbi-input-text" id="fq" placeholder="搜索域名、IP 或端口" aria-label="搜索连接" value="${esc(S.fq)}"><select class="cbi-input-select" id="fd" aria-label="设备"><option value="">全部设备</option>${devOpts(S.fd)}</select>${seg('排序', 'fs', [ [ 'rate', '网速' ], [ 'size', '流量' ] ], S.fs)}</div><div class="cbi-section" id="fl">${flowRows()}</div><p class="mut sm hint" id="fn">${flowNote()}</p>`;
 		const views = {
-			home: () => `<div class="cbi-section now"><div class="rates" id="nowrate">${nowRate()}</div><div class="chart" id="chart"></div></div>
+			home: () => `<div id="hl">${well.html()}</div><div class="cbi-section now"><div class="rates" id="nowrate">${nowRate()}</div><div><div class="cr">${seg('时间范围', 'span', trends.SPANS, trends.span)}</div><div class="chart" id="chart"></div></div></div>
 <div class="cols">${group('谁在占用网速', `<div class="cbi-section" id="top">${top()}</div>`)}${group('今天都用来做什么', `<div class="cbi-section" id="cats">${catsMini()}</div>`)}</div>`,
 			topo: () => `<div class="filters">${seg('显示方式', 'mode', topo.MODES, topo.mode)}</div><div id="tp">${topo.html()}</div>`,
 			devs: () => {
@@ -446,6 +450,7 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 					$('#dr').innerHTML = detailRecs.map(recRow).join('') || empty(noLogs('最近没有记录'));
 			}).catch(fail);
 		}
+		const drawWell = () => { if ($('#hl')) $('#hl').innerHTML = well.html(); };
 		const drawTopo = () => { if ($('#tp')) $('#tp').innerHTML = topo.html(); };
 		const showTopo = () => topo.refresh().then(drawTopo, fail);
 		function go(t) {
@@ -454,6 +459,10 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 			S.dev = '';
 			S.sub = '';
 			draw();
+			if (t === 'home') {
+				well.refresh().then(drawWell);
+				trends.load();
+			}
 			if (t === 'topo')
 				showTopo();
 			if (t === 'logs')
@@ -469,6 +478,7 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 					set('#top', top);
 					set('#cats', catsMini);
 					chart();
+					return well.refresh().then(n => { if (n) set('#hl', well.html); });
 				}
 				else if (S.tab === 'topo')
 					return topo.refresh().then(() => set('#tp', topo.html));
@@ -495,7 +505,7 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 		}
 
 		root.addEventListener('click', e => {
-			const t = e.target.closest('[data-tab],[data-dev],[data-cat],[data-down],[data-up],[data-sort],[data-range],[data-act],[data-logs],[data-rule],[data-lv],[data-fs],[data-flow],[data-flows],[data-lapp],[data-lcat],[data-lim],[data-tdel],[data-sub],[data-topo],[data-node],[data-mode]');
+			const t = e.target.closest('[data-tab],[data-dev],[data-cat],[data-down],[data-up],[data-sort],[data-range],[data-act],[data-logs],[data-rule],[data-lv],[data-fs],[data-flow],[data-flows],[data-lapp],[data-lcat],[data-lim],[data-tdel],[data-sub],[data-topo],[data-node],[data-mode],[data-span],[data-health]');
 			if (!t || t.disabled)
 				return;
 			const D = t.dataset, cur = devices.find(d => d.mac === S.dev);
@@ -517,6 +527,8 @@ ${group('更多设置', `<div class="cbi-section">${advanced.PAGES.map(([ k, t, 
 			else if (D.lim) { const l = limits.list().find(x => x.sid === D.lim); if (l) editLimit(l.app, l.cat, l.mac); }
 			else if (D.tdel) { t.disabled = true; ctl([ 'flow-limit', 'del', D.tdel ]).then(() => { okay('已取消限速'); return refresh(); }, fail).then(() => { if ($('#rx')) $('#rx').innerHTML = extras(); }); }
 			else if (D.sub) { S.sub = D.sub; draw(); root.scrollIntoView({ block: 'nearest' }); }
+			else if (D.health) { well.toggle(); drawWell(); $('[data-health]')?.focus({ preventScroll: true }); }
+			else if (D.span) { trends.span = D.span; press(t); if (D.span === 'live') livePlot(true); else trends.load(true); }
 			else if (D.node) topo.show(D.node);
 			else if (D.mode) { topo.mode = D.mode; press(t); drawTopo(); }
 			else if (D.topo) { topo.toggle(D.topo); drawTopo(); }

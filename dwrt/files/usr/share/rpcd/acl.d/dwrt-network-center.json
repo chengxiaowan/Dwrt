@@ -21,6 +21,7 @@
 				"system": [ "info" ],
 				"tailscale": [ "get_status" ],
 				"network.interface": [ "dump" ],
+				"dwrt.net": [ "health", "traffic" ],
 				"zte.audit": [ "list", "status" ]
 			},
 			"uci": [ "sqm-npu", "zte_audit", "dwrt_center" ]

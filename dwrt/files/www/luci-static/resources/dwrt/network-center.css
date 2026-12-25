@@ -270,3 +270,14 @@
 .dwp .dr{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 4px 16px}.dwp .dr b{display:block;font-size:1.25rem}
 .dwp .ft{margin-top:16px}.dwp .ft>*{width:100%;text-align:center;margin:0!important}
 @media(max-width:600px){.dwp{top:auto;left:0;right:0;bottom:0;width:auto;max-height:78vh;border-radius:20px 20px 0 0;padding-bottom:calc(18px + env(safe-area-inset-bottom))!important;transform:translateY(102%)}}
+/* 总览：网络健康和网速的时间范围 */
+.nc-ov .hl{padding-block:0!important;margin-bottom:16px!important}
+.nc-ov .hs{display:flex;align-items:center;gap:10px;min-height:52px;margin:0 -20px;padding:6px 20px}.nc-ov .hs[role=button]{cursor:pointer}
+.nc-ov .hs>b{font-weight:600;white-space:nowrap}.nc-ov .hs .hm{flex:1;display:flex;flex-wrap:wrap;gap:0 18px;margin-left:8px}.nc-ov .hs .go{margin-left:auto;transform:rotate(45deg);transition:transform .2s}.nc-ov .hs[aria-expanded=true] .go{transform:rotate(-135deg)}
+.nc-ov .dot.bad{background:var(--bad)}.nc-ov .dot.off{background:var(--mut);opacity:.6}
+.nc-ov .hg{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:18px 20px;padding:16px 0 4px;border-top:1px solid var(--line)}
+.nc-ov .hg b{display:block;font-weight:600;white-space:normal;margin-top:2px}.nc-ov .hg .warn{color:var(--warn)}.nc-ov .hg .bad{color:var(--bad)}
+.nc-ov .hn{margin:12px 0 16px}
+.nc-ov .cr{display:flex;justify-content:flex-end;margin-bottom:12px}.nc-ov .cr .seg>button{padding-block:3px}
+@media(max-width:760px){.nc-ov .hs{margin-inline:-16px;padding-inline:16px}.nc-ov .hs .hm{gap:0 12px;margin-left:0;flex-basis:100%;order:3;padding-left:18px}.nc-ov .hs{flex-wrap:wrap;gap:2px 10px;padding-block:10px}
+.nc-ov .hg{grid-template-columns:1fr 1fr;gap:14px 16px}.nc-ov .cr .seg{flex:1}.nc-ov .now>div{min-width:0}}

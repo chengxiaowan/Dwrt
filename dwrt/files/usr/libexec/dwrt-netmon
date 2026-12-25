@@ -1,0 +1,170 @@
+#!/usr/bin/ucode
+'use strict';
+/*
+ * 宽带流量历史和网络健康检测，通过 ubus 对象 dwrt.net 提供给网络中心。
+ * 全部放在内存里，不写闪存；重启后从头记录。
+ * 流量：每 5 秒一个点保留 1 小时，每分钟一个点保留 24 小时。检测：每 30 秒一轮。
+ */
+import { init, run, interval, timer, process } from 'uloop';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import { readfile, mkdir, unlink, lsdir } from 'fs';
+
+const STEP = 5, FAST = 720, SLOW = 1440, PER = 12, ROUND = 30, KEEP = 10;
+const T4 = [ '223.5.5.5', '119.29.29.29' ], T6 = '2400:3200::1', NAME = 'www.baidu.com';
+const TMP = '/tmp/run/dwrt-netmon';
+
+init();
+mkdir('/tmp/run');
+mkdir(TMP);
+
+const bus = connect();
+const num = p => { const s = readfile(p); return s == null ? null : +trim(s); };
+const now = () => { const c = clock(true); return c[0] + c[1] / 1e9; };
+const push_to = (l, v, max) => { push(l, v); while (length(l) > max) shift(l); };
+
+/* ---------- 上网接口 ---------- */
+let wan = null, wan6 = false;
+function find_wan() {
+	const l = bus.call('network.interface', 'dump')?.interface ?? [];
+	wan = null;
+	wan6 = false;
+	for (let i in l)
+		for (let r in i.route ?? []) {
+			if (r.target == '0.0.0.0' && !r.mask && !wan)
+				wan = i;
+			if (r.target == '::' && !r.mask)
+				wan6 = true;
+		}
+	wan ??= filter(l, i => i.interface == 'wan')[0];
+}
+
+/* ---------- 流量 ---------- */
+const fast = [], slow = [];
+let last = null, bucket = [];
+function sample() {
+	const dev = wan?.l3_device, base = `/sys/class/net/${dev}/statistics/`;
+	const rx = dev ? num(`${base}rx_bytes`) : null, tx = dev ? num(`${base}tx_bytes`) : null, t = now();
+	let p = null;
+	if (rx != null && last && last.dev == dev && rx >= last.rx && tx >= last.tx && t > last.t)
+		p = [ int((rx - last.rx) * 8 / 1000 / (t - last.t)), int((tx - last.tx) * 8 / 1000 / (t - last.t)) ];
+	last = rx != null ? { dev, rx, tx, t } : null;
+	push_to(fast, p, FAST);
+	push(bucket, p);
+	if (length(bucket) >= PER) {
+		push_to(slow, merge_points(bucket), SLOW);
+		bucket = [];
+	}
+}
+
+/* 合并成 [ 平均下载, 平均上传, 最高下载, 最高上传 ]；整段都没有数据时是 null */
+function merge_points(l) {
+	let n = 0, r = [ 0, 0, 0, 0 ];
+	for (let p in l) {
+		if (!p) continue;
+		n++;
+		r[0] += p[0];
+		r[1] += p[1];
+		r[2] = max(r[2], p[2] ?? p[0]);
+		r[3] = max(r[3], p[3] ?? p[1]);
+	}
+	return n ? [ int(r[0] / n), int(r[1] / n), r[2], r[3] ] : null;
+}
+const RANGES = { '15m': [ fast, 180, 1, STEP ], '1h': [ fast, 720, 2, STEP ], '24h': [ slow, 1440, 5, STEP * PER ] };
+function traffic(name) {
+	const r = RANGES[name] ?? RANGES['15m'], want = r[1], k = r[2], step = r[3], l = slice(r[0], -want), out = [];
+	for (let e = length(l); e > 0; e -= k)
+		unshift(out, merge_points(slice(l, max(0, e - k), e)));
+	return { step: step * k, span: want * step, points: out };
+}
+
+/* ---------- 检测 ---------- */
+const H = { at: null, v4: null, v6: null, dns: null }, rounds = [];
+let busy = 0;
+
+function sh(name, args, done) {
+	const f = `${TMP}/${name}`, q = join(' ', map(args, a => `'${replace(a, "'", '')}'`)), t = now();
+	busy++;
+	const p = process('/bin/sh', [ '-c', `exec ${q} >${f} 2>&1` ], {}, code => {
+		const out = readfile(f) ?? '';
+		unlink(f);
+		busy--;
+		done(code, out, (now() - t) * 1000);
+	});
+	if (!p) busy--;
+}
+function ping(name, bin, target, count, done) {
+	sh(name, [ bin, '-c', `${count}`, '-W', '1', target ], (code, out) => {
+		const l = map(match(out, /time=([0-9.]+)/g) ?? [], m => +m[1]);
+		let sum = 0, jit = 0;
+		for (let i = 0; i < length(l); i++) {
+			sum += l[i];
+			if (i) jit += max(l[i], l[i - 1]) - min(l[i], l[i - 1]);
+		}
+		done({ sent: count, got: length(l), rtt: length(l) ? sum / length(l) : null, jitter: length(l) > 1 ? jit / (length(l) - 1) : null });
+	});
+}
+function got4(r) {
+	let sent = 0, got = 0;
+	push_to(rounds, [ r.sent, r.got ], KEEP);
+	for (let x in rounds) { sent += x[0]; got += x[1]; }
+	H.v4 = { ok: r.got > 0, rtt: r.rtt, jitter: r.jitter, loss: (sent - got) * 100 / sent, sent };
+	H.at = now();
+}
+/* 直接问上级 DNS，绕过路由器缓存；减去启动程序本身的时间 */
+function upstream() {
+	const u = cursor().get('dhcp', '@dnsmasq[0]', 'server');
+	for (let s in (type(u) == 'array' ? u : u ? [ u ] : [])) {
+		const m = match(s, /^([0-9a-fA-F.:]+)(#([0-9]+))?$/);
+		if (m) return [ m[1], m[3] ];
+	}
+	return [ wan?.['dns-server']?.[0], null ];
+}
+function check_dns() {
+	const srv = upstream(), ip = srv[0], port = srv[1];
+	if (!ip) { H.dns = null; return; }
+	const look = (s, p, host) => [ 'nslookup', ...(p ? [ `-port=${p}` ] : []), '-type=a', host, s ];
+	sh('dns0', look('127.0.0.1', null, 'localhost'), (c0, o0, base) => sh('dns1', look(ip, port, NAME), (code, out, ms) => {
+		H.dns = { ok: code == 0, ms: max(1, ms - base), server: ip };
+	}));
+}
+function check() {
+	find_wan();
+	if (busy > 0) return;
+	if (!wan?.up) {
+		H.v4 = H.v6 = H.dns = null;
+		H.at = now();
+		splice(rounds, 0);
+		return;
+	}
+	ping('p4', 'ping', T4[0], 5, r => r.got ? got4(r) : ping('p4b', 'ping', T4[1], 5, got4));
+	if (wan6) ping('p6', 'ping6', T6, 2, r => { H.v6 = { ok: r.got > 0, rtt: r.rtt }; });
+	else H.v6 = null;
+	check_dns();
+}
+function ports() {
+	const l = [];
+	for (let d in sort(lsdir('/sys/class/net', /^(lan|wan|eth)[0-9]*$/) ?? [])) {
+		const s = num(`/sys/class/net/${d}/carrier`) == 1 ? num(`/sys/class/net/${d}/speed`) : null;
+		if (s > 0 && s < 1000) push(l, { name: d, speed: s });
+	}
+	return l;
+}
+const health = () => ({
+	age: H.at == null ? null : int(now() - H.at),
+	wan: { up: !!wan?.up, uptime: wan?.uptime, device: wan?.l3_device, proto: wan?.proto },
+	v4: H.v4, v6: H.v6, dns: H.dns, slow_ports: ports(),
+	conns: [ num('/proc/sys/net/netfilter/nf_conntrack_count'), num('/proc/sys/net/netfilter/nf_conntrack_max') ]
+});
+
+bus.publish('dwrt.net', {
+	health: { args: {}, call: () => { const h = health(); if (wan?.up) h.wan.uptime = bus.call(`network.interface.${wan.interface}`, 'status')?.uptime; return h; } },
+	traffic: { args: { range: '' }, call: req => traffic(req.args.range) }
+});
+
+find_wan();
+sample();
+interval(STEP * 1000, sample);
+timer(2000, check);
+interval(ROUND * 1000, check);
+run();

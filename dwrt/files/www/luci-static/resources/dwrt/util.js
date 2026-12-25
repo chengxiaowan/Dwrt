@@ -16,7 +16,7 @@ const CTL = '/usr/sbin/sqm-npu-ctl', PERIOD = 3, KEEP = 60, WINDOW = 4, ONLINE_S
 const G = 1024 ** 3, M = 1024 ** 2;
 
 /* 路由器把认不出的流量默认归到「影音」，所以 app_id 为 0 的一律显示为未识别 */
-const CATS = { 0: '未识别', 1: '游戏', 2: '通话', 3: '直播', 4: '影音', 5: '社交', 6: '网页购物', 7: '办公', 8: '云盘', 9: '下载', 10: '代理隧道', 11: 'BT / P2P', 12: '系统' };
+const CATS = { 0: '未识别', 1: '游戏', 2: '通话', 3: '直播', 4: '影音', 5: '社交', 6: '网页和购物', 7: '办公', 8: '云盘', 9: '下载', 10: '代理隧道', 11: 'BT / P2P', 12: '系统' };
 const TYPES = {
 	pc: [ '电脑', '<rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 20h20"/>' ],
 	phone: [ '手机、平板', '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>' ],
@@ -56,7 +56,7 @@ function load() {
 }
 
 const root = cls => E('div', { 'class': `nc cbi-map${/bootstrap/.test(L.env.media) ? ' nc-plain' : ''}${cls ? ` ${cls}` : ''}` });
-const css = () => E('link', { 'rel': 'stylesheet', 'href': `${L.resource('dwrt/network-center.css')}?v=16` });
+const css = () => E('link', { 'rel': 'stylesheet', 'href': `${L.resource('dwrt/network-center.css')}?v=17` });
 
 function kit(data) {
 	const appNames = data[2]?.apps ?? {}, icons = data[3]?.apps ? data[3] : null;
@@ -251,7 +251,7 @@ function plot(find, hist) {
 		rule.setAttribute('x1', at);
 		rule.setAttribute('x2', at);
 		tip.style.cssText = at > W / 2 ? `right:${W - at + 10}px` : `left:${at + 10}px`;
-		tip.innerHTML = `<div class="mut">${Math.round((pts[pts.length - 1][2] - p[2]) / 1000)} 秒前</div><div><i class="key"></i><b>${rt(p[0])}</b> 下载</div><div><i class="key u"></i><b>${rt(p[1])}</b> 上传</div>`;
+		tip.innerHTML = `<div class="mut">${new Date(p[2]).toTimeString().slice(0, 8)}</div><div><i class="key"></i><b>${rt(p[0])}</b> 下载</div><div><i class="key u"></i><b>${rt(p[1])}</b> 上传</div>`;
 	}
 
 	/* 停在最终位置 */

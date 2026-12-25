@@ -102,6 +102,11 @@ jobs:
           cat dwrt/g100s-17n3.config >> .config
           mkdir -p files
           cp -a dwrt/files/. files/
+          # App recognition rules. dwrt/files/etc/uci-defaults/95-dwrt-oaf installs them on first boot.
+          mkdir -p files/usr/share/dwrt
+          python3 package/zte/sqm-npu-policy/scripts/compile-oaf-db.py \
+            -i dwrt/oaf-rules.src -o files/usr/share/dwrt/oaf.db
+          test -s files/usr/share/dwrt/oaf.db
           make defconfig
           # defconfig silently drops unknown or unmet options, so compare the result.
           bad=0

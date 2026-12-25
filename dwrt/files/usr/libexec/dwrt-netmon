@@ -248,11 +248,13 @@ const health = () => ({
 	conns: [ num('/proc/sys/net/netfilter/nf_conntrack_count'), num('/proc/sys/net/netfilter/nf_conntrack_max') ]
 });
 
+/* 网页调用时会多带一个 ubus_rpc_session，不声明就会被当成无效参数拒绝 */
+const WEB = { ubus_rpc_session: '' };
 bus.publish('dwrt.net', {
-	health: { args: {}, call: () => { const h = health(); if (wan?.up) h.wan.uptime = bus.call(`network.interface.${wan.interface}`, 'status')?.uptime; return h; } },
-	traffic: { args: { range: '' }, call: req => traffic(req.args.range) },
-	events: { args: {}, call: list_events },
-	clear: { args: {}, call: () => { events = outage ? [ outage ] : []; return {}; } }
+	health: { args: WEB, call: () => { const h = health(); if (wan?.up) h.wan.uptime = bus.call(`network.interface.${wan.interface}`, 'status')?.uptime; return h; } },
+	traffic: { args: { ...WEB, range: '' }, call: req => traffic(req.args.range) },
+	events: { args: WEB, call: list_events },
+	clear: { args: WEB, call: () => { events = outage ? [ outage ] : []; return {}; } }
 });
 const listen = bus.listener('network.interface', wan_event);
 

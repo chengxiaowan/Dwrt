@@ -197,9 +197,9 @@ jobs:
           if fdtget "$kernel" /configurations/config-1 ramdisk 2>/dev/null; then exit 1; fi
           fdtget -t bu "$kernel" "/images/$fdt" data | \
             python3 -c 'import sys; sys.stdout.buffer.write(bytes(map(int, sys.stdin.read().split())))' | cmp - "$RUNNER_TEMP/board.dtb"
-          # fwupdate recognises a release by the revision at the end of the image name.
+          # fwupdate recognises a release by the board name and the revision at the end of the image name.
           ver=$(sed -n 's/^CONFIG_VERSION_NUMBER="\(.*\)"$/\1/p' "$GITHUB_WORKSPACE/.config")
-          cp "$bin" "$dest/dwrt-$ver-g100s-17n3-$FW_REVISION.bin"
+          cp "$bin" "$dest/dwrt-$ver-zte_g100s-17n3-$FW_REVISION.bin"
           echo 'Experimental sysupgrade for 464 MiB UBI only. No FerroOS release signature or hardware boot test.' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify checksums

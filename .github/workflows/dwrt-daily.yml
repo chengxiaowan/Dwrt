@@ -178,7 +178,7 @@ jobs:
           title="Dwrt $version · G100S-17N3 512M · $(TZ=Asia/Shanghai date +%F) · ${SOURCE:0:12}"
           cat > notes.md <<EOF
           **仅适用于 G100S-17N3 512M，464 MiB UBI，compat 2.0。**
-          已通过构建和文件校验，未做实机启动测试，无 FerroOS 发行签名。
+          已通过构建和文件校验，未做实机启动测试。
           - $image.bin 为升级包。请先备份并确认救援条件。
           - 自动发布，路由器的 OTA 会提示更新，但不会自动安装。设备没有备用系统分区，请在能接触到设备时升级。
           - initramfs.itb 仅供内存启动测试，不能用于网页升级。

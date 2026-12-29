@@ -200,7 +200,7 @@ jobs:
           # fwupdate recognises a release by the board name and the revision at the end of the image name.
           ver=$(sed -n 's/^CONFIG_VERSION_NUMBER="\(.*\)"$/\1/p' "$GITHUB_WORKSPACE/.config")
           cp "$bin" "$dest/dwrt-$ver-zte_g100s-17n3-$FW_REVISION.bin"
-          echo 'Experimental sysupgrade for 464 MiB UBI only. No FerroOS release signature or hardware boot test.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Experimental sysupgrade for 464 MiB UBI only. Not boot-tested on hardware.' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify checksums
         run: |

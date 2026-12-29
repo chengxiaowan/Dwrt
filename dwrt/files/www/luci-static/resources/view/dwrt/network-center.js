@@ -250,7 +250,7 @@ return view.extend({
 				remove: () => run([ 'flow-limit', 'del', String(g.cap.id) ], '已取消限速')
 			});
 		}
-		const rulesOff = () => sg('enabled') === '1' ? '' : '<div class="alert-message warning">智能流控没有开启，规则不会生效。请先在「设置」里打开。</div>';
+		const rulesOff = () => sg('enabled') === '1' ? '' : '<div class="alert-message warning">智能流控没有开启，只有「整台设备禁止上网」的规则会生效。要用限速、优先级、应用管控或每日额度，请先在「设置」里打开。</div>';
 		function reloadRules() {
 			uci.unload('sqm-npu');
 			return uci.load('sqm-npu').then(refresh).then(() => { if (S.tab === 'rules' || S.dev) draw(); });

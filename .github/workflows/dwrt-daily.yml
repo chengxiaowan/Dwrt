@@ -150,7 +150,7 @@ jobs:
               if p.name not in fixed and p.suffix not in {'.manifest', '.buildinfo', '.bin', '.itb'}:
                   raise SystemExit('Unexpected asset')
           for pattern, ext in [(r'.+-zte_g100s-17n3-initramfs\.itb', '.itb'),
-                               (r'dwrt-\d+\.\d+\.\d+-g100s-17n3-r\d+-[0-9a-f]{10}\.bin', '.bin')]:
+                               (r'dwrt-\d+\.\d+\.\d+-zte_g100s-17n3-r\d+-[0-9a-f]{10}\.bin', '.bin')]:
               files = [p for p in paths if p.suffix == ext]
               if len(files) != 1 or not re.fullmatch(pattern, files[0].name) or not files[0].stat().st_size:
                   raise SystemExit('Unexpected firmware set')

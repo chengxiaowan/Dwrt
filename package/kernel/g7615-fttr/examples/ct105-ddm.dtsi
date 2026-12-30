@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Standalone VID 105 RAM example. Do not combine with monitor@60.
+ * Verify Vcore ownership before enabling I2C1. Keep the firmware mux.
+ */
+&i2c1 {
+	status = "okay";
+	zte,ct105-ddm;
+};

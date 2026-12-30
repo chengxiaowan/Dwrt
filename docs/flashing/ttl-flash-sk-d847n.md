@@ -2,7 +2,7 @@
 
 - **适用机型**：Skyworth SK-D847N（中国移动，`vid=2` / `TDY09`，双频 MT7916AN Wi-Fi 6）— **已实机验证（2 台）**
 - **Target Profile**：`skyworth_sk-d847n`
-- **硬件规格**：`ZX279133`（双核 A53 @ 1.0 GHz）、512 MiB DDR（含 32 MiB NPU SE-DDR 与 32 MiB Wi-Fi WOE 预留）、256 MiB SPI-NAND、10G XG-PON/GPON/10G-EPON + 1× 2.5G (`RTL8221B-VB-CG`) + 3× 1G + 双 USB 3.1 + 双路 PCIe MT7916AN Wi-Fi 6
+- **硬件规格**：`ZX279133`（双核 A53 @ 1.0 GHz）、512 MiB DDR（含 32 MiB NPU SE-DDR 与 32 MiB Wi-Fi WOE 预留）、256 MiB SPI-NAND、单模 10G 非对称光口（1577 nm / 1270 nm，仅支持 **XG-PON / 10G-EPON 非对称**，**硬件不支持 GPON / 1G-EPON**）+ 1× 2.5G (`RTL8221B-VB-CG`) + 3× 1G + 双 USB 3.1 + 双路 PCIe MT7916AN Wi-Fi 6
 - **引导特点**：**`zxboot-ubi` 零环境变量修改方案**，原厂 `U-Boot 2021.01-svn294285`（`non secure boot`）自动跳过已格为 UBI 的 `kernel0` 并直启 `kernel1`（`#conf@133`）
 
 ---

@@ -25,6 +25,15 @@ static const char *jstr2(struct json_object *obj, const char *key)
 	return NULL;
 }
 
+static const char *http_err_str2(const lumen_http_resp_t *r)
+{
+	if (r && r->body && r->body[0])
+		return r->body;
+	if (r && r->err[0])
+		return r->err;
+	return "request failed";
+}
+
 static void tls_url2(char *out, size_t sz, const char *dom_a, const char *dom_b, const char *pq)
 {
 	snprintf(out, sz, "%s%s%s.%s%s", "https", "://", dom_a, dom_b, pq ? pq : "/");
@@ -68,15 +77,24 @@ int lumen_dns_huaweicloud(bool is_del, const char *id, const char *ukey,
 	char qz[256], zpath[128], zone_id[96] = {0};
 	snprintf(qz, sizeof(qz), "name=%s.&type=public", root);
 	lumen_http_resp_t zresp;
-	hwc_call("GET", "/v2/zones", qz, id, ukey, NULL, &zresp);
+	int zrc = hwc_call("GET", "/v2/zones", qz, id, ukey, NULL, &zresp);
 	struct json_object *zarr = NULL;
-	if (zresp.json && json_object_object_get_ex(zresp.json, "zones", &zarr) && json_object_array_length(zarr) > 0) {
+	if (zrc != 0 || !zresp.ok || !zresp.json) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "HuaweiCloud zones HTTP %ld: %.160s",
+			         zresp.status, http_err_str2(&zresp));
+		lumen_http_resp_free(&zresp);
+		return -1;
+	}
+	if (json_object_object_get_ex(zresp.json, "zones", &zarr) &&
+	    json_object_is_type(zarr, json_type_array) && json_object_array_length(zarr) > 0) {
 		const char *zid = jstr2(json_object_array_get_idx(zarr, 0), "id");
 		if (zid) snprintf(zone_id, sizeof(zone_id), "%s", zid);
 	}
 	lumen_http_resp_free(&zresp);
 	if (!zone_id[0]) {
-		snprintf(err, err_sz, "HuaweiCloud zone not found for %s", root);
+		if (err && err_sz)
+			snprintf(err, err_sz, "HuaweiCloud zone not found for %s", root);
 		return -1;
 	}
 
@@ -85,10 +103,22 @@ int lumen_dns_huaweicloud(bool is_del, const char *id, const char *ukey,
 	snprintf(dot_fqdn, sizeof(dot_fqdn), "%s.", fqdn);
 	snprintf(ql, sizeof(ql), "name=%s&type=%s", dot_fqdn, rtype);
 	lumen_http_resp_t lresp;
-	hwc_call("GET", zpath, ql, id, ukey, NULL, &lresp);
+	int lrc = hwc_call("GET", zpath, ql, id, ukey, NULL, &lresp);
 	char rec_id[96] = {0};
 	struct json_object *rarr = NULL;
-	if (lresp.json && json_object_object_get_ex(lresp.json, "recordsets", &rarr)) {
+	bool lok = lrc == 0 && lresp.ok && lresp.json &&
+	           jstr2(lresp.json, "code") == NULL &&
+	           jstr2(lresp.json, "error_code") == NULL &&
+	           json_object_object_get_ex(lresp.json, "recordsets", &rarr) &&
+	           (!rarr || json_object_is_type(rarr, json_type_array));
+	if (!lok) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "HuaweiCloud list HTTP %ld: %.160s",
+			         lresp.status, http_err_str2(&lresp));
+		lumen_http_resp_free(&lresp);
+		return -1;
+	}
+	if (rarr) {
 		for (size_t i = 0; i < json_object_array_length(rarr); i++) {
 			struct json_object *it = json_object_array_get_idx(rarr, i);
 			const char *nm = jstr2(it, "name");
@@ -106,7 +136,10 @@ int lumen_dns_huaweicloud(bool is_del, const char *id, const char *ukey,
 		}
 	}
 	lumen_http_resp_free(&lresp);
-	if (is_del) return 0;
+	if (is_del) {
+		if (err && err_sz) err[0] = '\0';
+		return 0;
+	}
 
 	char rec_val[320];
 	if (strcmp(rtype, "TXT") == 0 && val[0] != '"')
@@ -131,11 +164,14 @@ int lumen_dns_huaweicloud(bool is_del, const char *id, const char *ukey,
 		snprintf(mpath, sizeof(mpath), "/v2/zones/%s/recordsets", zone_id);
 	}
 	lumen_http_resp_t mresp;
-	hwc_call(method, mpath, "", id, ukey, json_object_to_json_string_ext(bobj, JSON_C_TO_STRING_PLAIN), &mresp);
+	int mrc = hwc_call(method, mpath, "", id, ukey, json_object_to_json_string_ext(bobj, JSON_C_TO_STRING_PLAIN), &mresp);
 	json_object_put(bobj);
-	bool ok = mresp.ok;
-	if (!ok)
-		snprintf(err, err_sz, "HuaweiCloud HTTP %ld: %.160s", mresp.status, mresp.body ? mresp.body : mresp.err);
+	bool ok = mrc == 0 && mresp.ok;
+	if (ok) {
+		if (err && err_sz) err[0] = '\0';
+	} else if (err && err_sz) {
+		snprintf(err, err_sz, "HuaweiCloud HTTP %ld: %.160s", mresp.status, http_err_str2(&mresp));
+	}
 	lumen_http_resp_free(&mresp);
 	return ok ? 0 : -1;
 }
@@ -167,10 +203,21 @@ int lumen_dns_baiducloud(bool is_del, const char *id, const char *ukey,
 	char lbody[256];
 	snprintf(lbody, sizeof(lbody), "{\"domain\":\"%s\",\"pageNo\":1,\"pageSize\":100}", root);
 	lumen_http_resp_t lresp;
-	bce_call("/v1/domain/resolve/list", id, ukey, lbody, &lresp);
+	int lrc = bce_call("/v1/domain/resolve/list", id, ukey, lbody, &lresp);
 	int64_t rec_id = 0;
 	struct json_object *rarr = NULL;
-	if (lresp.json && json_object_object_get_ex(lresp.json, "result", &rarr) && json_object_is_type(rarr, json_type_array)) {
+	bool lok = lrc == 0 && lresp.ok && lresp.json &&
+	           jstr2(lresp.json, "code") == NULL &&
+	           json_object_object_get_ex(lresp.json, "result", &rarr) &&
+	           (!rarr || json_object_is_type(rarr, json_type_array));
+	if (!lok) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "BaiduCloud list HTTP %ld: %.160s",
+			         lresp.status, http_err_str2(&lresp));
+		lumen_http_resp_free(&lresp);
+		return -1;
+	}
+	if (rarr) {
 		for (size_t i = 0; i < json_object_array_length(rarr); i++) {
 			struct json_object *it = json_object_array_get_idx(rarr, i), *idv = NULL;
 			const char *idom = jstr2(it, "domain");
@@ -191,7 +238,10 @@ int lumen_dns_baiducloud(bool is_del, const char *id, const char *ukey,
 		}
 	}
 	lumen_http_resp_free(&lresp);
-	if (is_del) return 0;
+	if (is_del) {
+		if (err && err_sz) err[0] = '\0';
+		return 0;
+	}
 
 	struct json_object *mq = json_object_new_object();
 	json_object_object_add(mq, "domain", json_object_new_string(rr));
@@ -205,11 +255,14 @@ int lumen_dns_baiducloud(bool is_del, const char *id, const char *ukey,
 		json_object_object_add(mq, "recordId", json_object_new_int64(rec_id));
 	}
 	lumen_http_resp_t mresp;
-	bce_call(mpath, id, ukey, json_object_to_json_string_ext(mq, JSON_C_TO_STRING_PLAIN), &mresp);
+	int mrc = bce_call(mpath, id, ukey, json_object_to_json_string_ext(mq, JSON_C_TO_STRING_PLAIN), &mresp);
 	json_object_put(mq);
-	bool ok = mresp.ok;
-	if (!ok)
-		snprintf(err, err_sz, "BaiduCloud HTTP %ld: %.160s", mresp.status, mresp.body ? mresp.body : mresp.err);
+	bool ok = mrc == 0 && mresp.ok && (!mresp.json || jstr2(mresp.json, "code") == NULL);
+	if (ok) {
+		if (err && err_sz) err[0] = '\0';
+	} else if (err && err_sz) {
+		snprintf(err, err_sz, "BaiduCloud HTTP %ld: %.160s", mresp.status, http_err_str2(&mresp));
+	}
 	lumen_http_resp_free(&mresp);
 	return ok ? 0 : -1;
 }
@@ -285,18 +338,28 @@ int lumen_dns_jdcloud(bool is_del, const char *id, const char *ukey,
 	snprintf(jalg, sizeof(jalg), "%s-%s", "JDCLOUD2", "HMAC-SHA256");
 	snprintf(qd, sizeof(qd), "domainName=%s&pageNumber=1&pageSize=20", root);
 	lumen_http_resp_t dresp;
-	sigv4_call2(jalg, "JDCLOUD2", "jdcloud2_request", "X-Jdcloud-Date", "X-Jdcloud-Nonce",
+	int drc = sigv4_call2(jalg, "JDCLOUD2", "jdcloud2_request", "X-Jdcloud-Date", "X-Jdcloud-Nonce",
 	            "GET", dom_a, "/v2/regions/cn-north-1/domain", qd, "cn-north-1", "domainservice", id, ukey, NULL, &dresp);
-	struct json_object *res = NULL, *dl = NULL;
-	if (dresp.json && json_object_object_get_ex(dresp.json, "result", &res) &&
-	    json_object_object_get_ex(res, "dataList", &dl) && json_object_array_length(dl) > 0) {
+	struct json_object *res = NULL, *dl = NULL, *jerr = NULL;
+	if (drc != 0 || !dresp.ok || !dresp.json ||
+	    (json_object_object_get_ex(dresp.json, "error", &jerr) && jerr)) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "JDCloud domain HTTP %ld: %.160s",
+			         dresp.status, http_err_str2(&dresp));
+		lumen_http_resp_free(&dresp);
+		return -1;
+	}
+	if (json_object_object_get_ex(dresp.json, "result", &res) &&
+	    json_object_object_get_ex(res, "dataList", &dl) &&
+	    json_object_is_type(dl, json_type_array) && json_object_array_length(dl) > 0) {
 		struct json_object *idv = NULL;
 		if (json_object_object_get_ex(json_object_array_get_idx(dl, 0), "id", &idv))
 			snprintf(dom_id, sizeof(dom_id), "%lld", (long long)json_object_get_int64(idv));
 	}
 	lumen_http_resp_free(&dresp);
 	if (!dom_id[0]) {
-		snprintf(err, err_sz, "JDCloud domainId not found for %s", root);
+		if (err && err_sz)
+			snprintf(err, err_sz, "JDCloud domainId not found for %s", root);
 		return -1;
 	}
 
@@ -305,11 +368,24 @@ int lumen_dns_jdcloud(bool is_del, const char *id, const char *ukey,
 	lumen_url_encode(rr, qr, sizeof(qr));
 	snprintf(qsearch, sizeof(qsearch), "pageNumber=1&pageSize=100&search=%s", qr);
 	lumen_http_resp_t lresp;
-	sigv4_call2(jalg, "JDCLOUD2", "jdcloud2_request", "X-Jdcloud-Date", "X-Jdcloud-Nonce",
+	int lrc = sigv4_call2(jalg, "JDCLOUD2", "jdcloud2_request", "X-Jdcloud-Date", "X-Jdcloud-Nonce",
 	            "GET", dom_a, rpath, qsearch, "cn-north-1", "domainservice", id, ukey, NULL, &lresp);
 	char rec_id[64] = {0};
-	if (lresp.json && json_object_object_get_ex(lresp.json, "result", &res) &&
-	    json_object_object_get_ex(res, "dataList", &dl)) {
+	jerr = NULL;
+	res = NULL;
+	dl = NULL;
+	bool lok = lrc == 0 && lresp.ok && lresp.json &&
+	           !(json_object_object_get_ex(lresp.json, "error", &jerr) && jerr) &&
+	           json_object_object_get_ex(lresp.json, "result", &res);
+	if (!lok) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "JDCloud list HTTP %ld: %.160s",
+			         lresp.status, http_err_str2(&lresp));
+		lumen_http_resp_free(&lresp);
+		return -1;
+	}
+	if (res && json_object_object_get_ex(res, "dataList", &dl) &&
+	    json_object_is_type(dl, json_type_array)) {
 		for (size_t i = 0; i < json_object_array_length(dl); i++) {
 			struct json_object *it = json_object_array_get_idx(dl, i), *idv = NULL;
 			const char *ih = jstr2(it, "hostRecord");
@@ -332,7 +408,10 @@ int lumen_dns_jdcloud(bool is_del, const char *id, const char *ukey,
 		}
 	}
 	lumen_http_resp_free(&lresp);
-	if (is_del) return 0;
+	if (is_del) {
+		if (err && err_sz) err[0] = '\0';
+		return 0;
+	}
 
 	struct json_object *req_obj = json_object_new_object();
 	struct json_object *rr_obj = json_object_new_object();
@@ -352,13 +431,18 @@ int lumen_dns_jdcloud(bool is_del, const char *id, const char *ukey,
 		snprintf(mpath, sizeof(mpath), "%s", rpath);
 	}
 	lumen_http_resp_t mresp;
-	sigv4_call2(jalg, "JDCLOUD2", "jdcloud2_request", "X-Jdcloud-Date", "X-Jdcloud-Nonce",
+	int mrc = sigv4_call2(jalg, "JDCLOUD2", "jdcloud2_request", "X-Jdcloud-Date", "X-Jdcloud-Nonce",
 	            method, dom_a, mpath, "", "cn-north-1", "domainservice", id, ukey,
 	            json_object_to_json_string_ext(req_obj, JSON_C_TO_STRING_PLAIN), &mresp);
 	json_object_put(req_obj);
-	bool ok = mresp.ok;
-	if (!ok)
-		snprintf(err, err_sz, "JDCloud HTTP %ld: %.160s", mresp.status, mresp.body ? mresp.body : mresp.err);
+	jerr = NULL;
+	bool ok = mrc == 0 && mresp.ok &&
+	          !(mresp.json && json_object_object_get_ex(mresp.json, "error", &jerr) && jerr);
+	if (ok) {
+		if (err && err_sz) err[0] = '\0';
+	} else if (err && err_sz) {
+		snprintf(err, err_sz, "JDCloud HTTP %ld: %.160s", mresp.status, http_err_str2(&mresp));
+	}
 	lumen_http_resp_free(&mresp);
 	return ok ? 0 : -1;
 }
@@ -372,12 +456,22 @@ int lumen_dns_volcengine(bool is_del, const char *id, const char *ukey,
 	char qz[192];
 	snprintf(qz, sizeof(qz), "Action=ListZones&Key=%s&Version=2018-08-01", root);
 	lumen_http_resp_t zresp;
-	sigv4_call2("HMAC-SHA256", "", "request", "X-Date", NULL,
+	int zrc = sigv4_call2("HMAC-SHA256", "", "request", "X-Date", NULL,
 	            "GET", dom_a, "/", qz, "cn-north-1", "dns", id, ukey, NULL, &zresp);
 	int64_t zid = 0;
-	struct json_object *res = NULL, *zarr = NULL;
-	if (zresp.json && json_object_object_get_ex(zresp.json, "Result", &res) &&
-	    json_object_object_get_ex(res, "Zones", &zarr)) {
+	struct json_object *res = NULL, *zarr = NULL, *rm = NULL, *ve = NULL;
+	if (zrc != 0 || !zresp.ok || !zresp.json ||
+	    (json_object_object_get_ex(zresp.json, "ResponseMetadata", &rm) && rm &&
+	     json_object_object_get_ex(rm, "Error", &ve) && ve)) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "Volcengine zones HTTP %ld: %.160s",
+			         zresp.status, http_err_str2(&zresp));
+		lumen_http_resp_free(&zresp);
+		return -1;
+	}
+	if (json_object_object_get_ex(zresp.json, "Result", &res) && res &&
+	    json_object_object_get_ex(res, "Zones", &zarr) &&
+	    json_object_is_type(zarr, json_type_array)) {
 		for (size_t i = 0; i < json_object_array_length(zarr); i++) {
 			struct json_object *it = json_object_array_get_idx(zarr, i), *zv = NULL;
 			const char *zn = jstr2(it, "ZoneName");
@@ -398,12 +492,26 @@ int lumen_dns_volcengine(bool is_del, const char *id, const char *ukey,
 	snprintf(ql, sizeof(ql), "Action=ListRecords&Host=%s&SearchMode=exact&Type=%s&Version=2018-08-01&ZID=%lld",
 		err_enc, rtype, (long long)zid);
 	lumen_http_resp_t lresp;
-	sigv4_call2("HMAC-SHA256", "", "request", "X-Date", NULL,
+	int lrc = sigv4_call2("HMAC-SHA256", "", "request", "X-Date", NULL,
 	            "GET", dom_a, "/", ql, "cn-north-1", "dns", id, ukey, NULL, &lresp);
 	char rec_id[96] = {0};
 	struct json_object *rarr = NULL;
-	if (lresp.json && json_object_object_get_ex(lresp.json, "Result", &res) &&
-	    json_object_object_get_ex(res, "Records", &rarr)) {
+	rm = NULL;
+	ve = NULL;
+	res = NULL;
+	bool lok = lrc == 0 && lresp.ok && lresp.json &&
+	           !(json_object_object_get_ex(lresp.json, "ResponseMetadata", &rm) && rm &&
+	             json_object_object_get_ex(rm, "Error", &ve) && ve) &&
+	           json_object_object_get_ex(lresp.json, "Result", &res);
+	if (!lok) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "Volcengine list HTTP %ld: %.160s",
+			         lresp.status, http_err_str2(&lresp));
+		lumen_http_resp_free(&lresp);
+		return -1;
+	}
+	if (res && json_object_object_get_ex(res, "Records", &rarr) &&
+	    json_object_is_type(rarr, json_type_array)) {
 		for (size_t i = 0; i < json_object_array_length(rarr); i++) {
 			struct json_object *it = json_object_array_get_idx(rarr, i);
 			const char *rid = jstr2(it, "RecordID");
@@ -422,7 +530,10 @@ int lumen_dns_volcengine(bool is_del, const char *id, const char *ukey,
 		}
 	}
 	lumen_http_resp_free(&lresp);
-	if (is_del) return 0;
+	if (is_del) {
+		if (err && err_sz) err[0] = '\0';
+		return 0;
+	}
 
 	struct json_object *mq = json_object_new_object();
 	json_object_object_add(mq, "Host", json_object_new_string(rr));
@@ -438,13 +549,20 @@ int lumen_dns_volcengine(bool is_del, const char *id, const char *ukey,
 		json_object_object_add(mq, "ZID", json_object_new_int64(zid));
 	}
 	lumen_http_resp_t mresp;
-	sigv4_call2("HMAC-SHA256", "", "request", "X-Date", NULL,
+	int mrc = sigv4_call2("HMAC-SHA256", "", "request", "X-Date", NULL,
 	            "POST", dom_a, "/", qact, "cn-north-1", "dns", id, ukey,
 	            json_object_to_json_string_ext(mq, JSON_C_TO_STRING_PLAIN), &mresp);
 	json_object_put(mq);
-	bool ok = mresp.ok;
-	if (!ok)
-		snprintf(err, err_sz, "Volcengine HTTP %ld: %.160s", mresp.status, mresp.body ? mresp.body : mresp.err);
+	rm = NULL;
+	ve = NULL;
+	bool ok = mrc == 0 && mresp.ok &&
+	          !(mresp.json && json_object_object_get_ex(mresp.json, "ResponseMetadata", &rm) && rm &&
+	            json_object_object_get_ex(rm, "Error", &ve) && ve);
+	if (ok) {
+		if (err && err_sz) err[0] = '\0';
+	} else if (err && err_sz) {
+		snprintf(err, err_sz, "Volcengine HTTP %ld: %.160s", mresp.status, http_err_str2(&mresp));
+	}
 	lumen_http_resp_free(&mresp);
 	return ok ? 0 : -1;
 }

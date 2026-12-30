@@ -2,7 +2,7 @@
 
 - **适用机型**：ZTE ZXHN G7615V2（HW V2.0，`vid=77` / `0x4d`，FTTR Wi-Fi 6 主网关；**中国电信版**原厂 `V3.0.0P1N7` 已实机完整五步刷机验证通过，**中国联通版**原厂 `V3.0.5P1N25` 分区与引导结构一致）
 - **Target Profile**：`zte_g7615v2`
-- **硬件规格**：`ZX279133`（`133s` 硬件安全启动，双核 Cortex-A53）、`512 MiB` DDR（统一 `32 MiB` PON NPU `se-ddr` @ `0x91000000` + `32 MiB` Wi-Fi WOE @ `0x93000000`）、`256 MiB` SPI-NAND（`128 KiB` 擦除块）、10G XG-PON / GPON / XGS-PON / 1G-EPON / 10G-EPON 多模自适应上行光口（本样本出厂 `GN28L97`，上行光管理总线为 **SoC `I2C0`** `gpio0.7`/`0.8`）+ 1× 2.5G（`RTL8226B` / `RTL8221B` @ MDIO0 PHY1）+ 3× 1G + 双 USB + `MT7916` Wi-Fi 6（下行 FTTR `mini-olt` 从光口与 POTS 语音口暂未适配）
+- **硬件规格**：`ZX279133`（`133s` 硬件安全启动，双核 Cortex-A53）、`512 MiB` DDR（统一 `32 MiB` PON NPU `se-ddr` @ `0x91000000` + `32 MiB` Wi-Fi WOE @ `0x93000000`）、`256 MiB` SPI-NAND（`128 KiB` 擦除块）、单模 10G 上行光口（1577 nm / 1270 nm，支持 XG-PON / 10G-EPON 非对称，`GN28L96` 批次亦支持 XGS-PON / 10G-EPON 对称；**单模块硬件不支持 GPON / 1G-EPON**；本样本出厂 `GN28L97`，上行光管理总线为 **SoC `I2C0`** `gpio0.7`/`0.8`）+ 1× 2.5G（`RTL8226B` / `RTL8221B` @ MDIO0 PHY1）+ 3× 1G + 双 USB + `MT7916` Wi-Fi 6（下行 FTTR `mini-olt` 从光口由 `zte-fttrd` 驱动：接收参数来自 mitokohaku 的 ZWRT 分支，该分支固件已用一台 G7615V2 接一台华为 HS8546V5 从光猫重启 24 次验证注册；本仓库版本尚未实机验证，长时间运行与吞吐也未测试；POTS 语音口暂未适配）
 - **引导方案**：**开启 `133s` SecBoot 的 `nand-ubi` 方案**（`16 MiB kernel @ 0x01700000` 裸 FIT `config-1` + `216 MiB ubi @ 0x02700000` 动态共享 UBI），通过修改原厂明文 U-Boot 环境变量 `mtdparts`、`initrd_high` 与 `bootcmd` 绕过 `zxboot` 容器验签
 
 ---
@@ -140,7 +140,7 @@ bootm 0x88000000#config-1
    zte-ponctl status
    ```
    - **2.5G 网口多批次 PHY 核验**：原厂 `kmodule` 同时包含 `rlt8226b.ko` 与 `zx279051.ko` 两套候选驱动。当前 DTS 默认 `compatible = "ethernet-phy-ieee802.3-c45"` 自动匹配主流批次 **Realtek `RTL8226B` / `RTL8221B`**（对应原厂 `bdinfo` `"phy_RTL8226"`）。若发现 `lan2~lan4` 正常而 `lan1` 未识别到 PHY，可执行 `mdio 19000000.mdio mmd 1:7 raw 2` 查看：若返回 `0x84b9`（中兴自研 `ZX279051`），只需将 `zx279133-zte-g7615v2.dts` 中 `ethernet-phy@1` 的 `compatible` 改为 `"ethernet-phy-id0000.84b9"` 重新编译即可驱动。
-   - **联通 1G/10G-EPON 局端型号兼容提示**：`zte-pond` 默认从机型名自动推导 `equipment_id="G7615V2"`（GPON/XG-PON OMCI 及 CTC 3.0 16 字节扩展型号均直发 `"G7615V2"`），而 CTC OAM 4 字节短型号默认截取前 4 位 `"G761"`。若遇到部分联通 EPON OLT 严格校验原厂 4 字节短型号 `"6152"`，可在刷好正式系统后执行 `uci set pon.main.onu_model='6152' && uci commit pon && /etc/init.d/zte-pond restart`。
+   - **联通 10G-EPON 局端型号兼容提示**：`zte-pond` 默认从机型名自动推导 `equipment_id="G7615V2"`（XG-PON OMCI 及 CTC 3.0 16 字节扩展型号均直发 `"G7615V2"`），而 CTC OAM 4 字节短型号默认截取前 4 位 `"G761"`。若遇到部分联通 EPON OLT 严格校验原厂 4 字节短型号 `"6152"`，可在刷好正式系统后执行 `uci set pon.main.onu_model='6152' && uci commit pon && /etc/init.d/zte-pond restart`。
 
 ### 第 4 步：在内存版中格式化 `ubi`（`mtd7`）并刷入正式持久化固件
 

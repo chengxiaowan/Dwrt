@@ -2,7 +2,7 @@
 
 - **适用机型**：ZTE ZXHN F7615UV3b（中国联通，HW V3.0，`vid=63`，FTTR 主网关）— **测试 / 未实机验证**
 - **Target Profile**：`zte_f7615uv3b`
-- **硬件规格**：`ZX279133`（`133s` 安全启动，双核 A53）、512 MiB DDR（含 32 MiB WOE 预留）、256 MiB SPI-NAND、10G XG-PON/GPON/10G-EPON（`GN28L97` 等多 BOSA 自适应）+ 1× 2.5G (`RTL8221B`/`RTL8226B`) + 3× 1G + 双 USB + MT7916 Wi-Fi 6（下行 FTTR mini-OLT 暂未适配）
+- **硬件规格**：`ZX279133`（`133s` 安全启动，双核 A53）、512 MiB DDR（含 32 MiB WOE 预留）、256 MiB SPI-NAND、单模 10G 光口（1577 nm / 1270 nm，`GN28L97` 等多 BOSA 自适应，支持 XG-PON / 10G-EPON 非对称，**单模块硬件不支持 GPON / 1G-EPON**）+ 1× 2.5G (`RTL8221B`/`RTL8226B`) + 3× 1G + 双 USB + MT7916 Wi-Fi 6（下行 FTTR mini-OLT 暂未适配）
 - **引导特点**：**开启 SecBoot 的 `nand-ubi` 方案**（`16 MiB kernel @ 0x01700000` + `216 MiB ubi @ 0x02700000`，裸 FIT `config-1`），**首次刷机须先通过内存版完成备份与正式包升级，最后在重启进入 U-Boot 时修改并保存 `mtdparts` 与 `bootcmd`**
 
 ---

@@ -26,16 +26,19 @@ extern "C" {
  * v3: struct zmesh_mod_host_api gained run_dir, conf_gen, mgmt_only,
  * fttr_master, mesh_enabled and drop_client; struct zmesh_proto_ops gained
  * ipc_call, fill_pollfds and on_pollfds.
+ * v4: struct zmesh_radio_ir gained the measured and configured radio state,
+ * struct zmesh_action_ir set and subband; struct zmesh_mod_host_api gained
+ * update_client.
  *
  * validate_desc() refuses modules of every other version: zmeshd reads the
- * v3 ops out of the module, and a v3 module reads the v3 host members.
+ * ops out of the module, and the module reads the host members.
  *
  * Layout rule: new members of zmesh_mod_host_api, zmesh_proto_ops and the
  * structs they point to are appended at the end, never inserted or
  * reordered, and every such change bumps this version. zmeshd_ir.c locks
  * the LP64 offsets.
  */
-#define ZMESH_MOD_ABI_VERSION   3U
+#define ZMESH_MOD_ABI_VERSION   5U
 #define ZMESH_MOD_ENTRY_SYMBOL  "zmesh_mod_get_desc"
 
 typedef enum {
@@ -180,7 +183,7 @@ struct zmesh_mod_host_api {
 	/*
 	 * v3: daemon state for modules that keep their own config and state
 	 * files (RoomPON). run_dir: zmeshd runtime directory
-	 * (mode 0700). conf_gen: bumped on every config reload (SIGHUP), so a
+	 * (mode 0755, keep secrets in 0600 files). conf_gen: bumped on every config reload (SIGHUP), so a
 	 * module rereads its own file only when it may have changed.
 	 * mgmt_only: Mesh is off and zmeshd runs only for module management
 	 * (no 1905 L2, no Wi-Fi). fttr_master: this unit is an FTTR master.
@@ -197,6 +200,26 @@ struct zmesh_mod_host_api {
 	 */
 	void (*drop_client)(void *host_ctx, const uint8_t node_al[6],
 			    const uint8_t sta_mac[6], uint8_t source_mask);
+	/*
+	 * v4: fresh signal, rates and band of a station. It is only refreshed
+	 * on the node that has it, or added there when no other node and no
+	 * local AP has it. Never a roam, nothing is sent.
+	 */
+	void (*update_client)(void *host_ctx, const uint8_t node_al[6],
+			      const struct zmesh_client_ir *cli);
+	/*
+	 * v5: passive WIDS rogue AP observation report from remote agent.
+	 * Strictly passive monitoring (zero active wireless deauth).
+	 */
+	void (*report_wids)(void *host_ctx, const uint8_t node_al[6],
+			    const void *wids_rpt);
+
+	/* Vendor-neutral controller send callbacks (OS xxeasymesh registration) */
+	int (*send_autocfg_resp)(void *host_ctx, const uint8_t dst_mac[6],
+				 uint16_t mid, uint8_t band, bool include_ext);
+	int (*send_ctrl_topo_resp)(void *host_ctx, const uint8_t dst_mac[6],
+				   uint16_t mid, bool include_ext);
+	int (*send_topo_query)(void *host_ctx, const uint8_t dst_mac[6]);
 };
 
 /*
@@ -224,6 +247,8 @@ static inline void zmesh_host_band_cred(const struct zmesh_mod_host_api *host,
 	    ((host->akm_mask_5g != 0U ? host->akm_mask_5g : host->akm_mask) & 0x04U) != 0U)
 		*passphrase = "";
 }
+
+struct zmesh_wsc_session;
 
 struct zmesh_proto_ops {
 	/*
@@ -284,6 +309,12 @@ struct zmesh_proto_ops {
 	size_t (*fill_pollfds)(struct pollfd *pfds, size_t max, int *timeout_ms);
 	void (*on_pollfds)(const struct zmesh_mod_host_api *host,
 			   const struct pollfd *pfds, size_t n);
+
+	/* Optional vendor identification & WSC M2 override hooks (OS xxeasymesh) */
+	int (*identify_node)(struct zmesh_node_ir *target,
+			     const char *peer_vendor, const char *peer_model);
+	zmesh_err_t (*prepare_m2)(const struct zmesh_node_ir *target,
+				  struct zmesh_wsc_session *sess);
 };
 
 struct zmesh_mod_desc {

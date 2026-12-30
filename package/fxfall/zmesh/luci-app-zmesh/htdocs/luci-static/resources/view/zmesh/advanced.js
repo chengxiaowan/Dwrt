@@ -43,7 +43,8 @@ return view.extend({
 			'class': 'zmesh-banner zmesh-banner-warn',
 			'style': (cur11rMode === '1' && hasHeteroNodes) ? 'margin-bottom:10px;' : 'display:none;margin-bottom:10px;'
 		}, [
-			E('span', {}, _('Heterogeneous OEM nodes detected in topology: forcing 802.11r ON without shared R0KH/R1KH keys may cause iOS/Android FT roaming authentication failures. “Smart Homogeneous Auto” is strongly recommended.'))
+			E('span', {}, _('Heterogeneous OEM nodes detected in topology: forcing 802.11r ON without shared R0KH/R1KH keys may cause iOS/Android FT roaming authentication failures. “Smart Homogeneous Auto” is strongly recommended.') + ' ' +
+				_('Exception: stock ZTE nodes take part when every Wi-Fi network uses WPA2 (tested with G1615).'))
 		]);
 		var r11Sel = E('select', {
 			'class': 'zmesh-select',
@@ -57,10 +58,6 @@ return view.extend({
 			E('option', { 'value': '1', 'selected': cur11rMode === '1' ? 'selected' : null }, _('Force Enabled (Homogeneous White-Box Only)'))
 		]);
 		var mdIn = E('input', { 'class': 'zmesh-input', 'value': cfg.mobility_domain || '5a4d', 'maxlength': '4', 'disabled': disAttr });
-		var ftDsSel = E('select', { 'class': 'zmesh-select', 'disabled': disAttr }, [
-			E('option', { 'value': '0', 'selected': !cfg.ft_over_ds ? 'selected' : null }, _('FT-over-Air (Default)')),
-			E('option', { 'value': '1', 'selected': cfg.ft_over_ds ? 'selected' : null }, 'FT-over-DS')
-		]);
 		var k11 = E('input', { 'type': 'checkbox', 'checked': cfg.ieee80211k !== false ? 'checked' : null, 'disabled': disAttr });
 		var v11 = E('input', { 'type': 'checkbox', 'checked': cfg.ieee80211v !== false ? 'checked' : null, 'disabled': disAttr });
 		var bandSteerChk = E('input', { 'type': 'checkbox', 'checked': cfg.band_steer !== false ? 'checked' : null, 'disabled': disAttr });
@@ -68,26 +65,49 @@ return view.extend({
 		var roamHystIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '2', 'max': '25', 'value': String(cfg.roam_hysteresis || 8), 'disabled': disAttr });
 		var rssi2gIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '-95', 'max': '-40', 'value': String(cfg.roam_rssi_2g || -78), 'disabled': disAttr });
 		var rssi5gIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '-95', 'max': '-40', 'value': String(cfg.roam_rssi_5g || cfg.rssi_steer_threshold || -74), 'disabled': disAttr });
+		var roamGraceIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '500', 'max': '60000', 'step': '100', 'value': String(cfg.roam_assoc_grace_ms || 8000), 'disabled': disAttr });
+		var roamLockIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '500', 'max': '600000', 'step': '100', 'value': String(cfg.roam_accept_lock_ms || 10000), 'disabled': disAttr });
+		var roamWeakIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '1', 'max': '10', 'value': String(cfg.roam_weak_samples || 2), 'disabled': disAttr });
+		var roamCooldownChk = E('input', { 'type': 'checkbox', 'checked': cfg.roam_cooldown_enable ? 'checked' : null, 'disabled': disAttr });
+		var roamCooldownIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '5', 'max': '3600', 'value': String(cfg.roam_cooldown || 45), 'disabled': (disAttr || !cfg.roam_cooldown_enable) ? 'disabled' : null });
+		roamCooldownChk.addEventListener('change', function() {
+			if (this.checked && !disAttr)
+				roamCooldownIn.removeAttribute('disabled');
+			else
+				roamCooldownIn.setAttribute('disabled', 'disabled');
+		});
+		var roamAntiPPChk = E('input', { 'type': 'checkbox', 'checked': cfg.roam_anti_pingpong !== false ? 'checked' : null, 'disabled': disAttr });
+		var roamAntiPPmsIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '5000', 'max': '600000', 'step': '1000', 'value': String(cfg.roam_anti_pingpong_ms || 60000), 'disabled': disAttr });
+		var roamAntiPPrssiIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '-95', 'max': '-40', 'value': String(cfg.roam_anti_pingpong_rssi || -80), 'disabled': disAttr });
+		var roamRejectBackoffIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '1000', 'max': '600000', 'step': '1000', 'value': String(cfg.roam_reject_backoff_ms || 10000), 'disabled': disAttr });
 		var roamForceChk = E('input', { 'type': 'checkbox', 'checked': cfg.roam_force ? 'checked' : null, 'disabled': disAttr });
 		var beaconIntIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '40', 'max': '1000', 'value': String(cfg.beacon_interval || 100), 'disabled': disAttr });
 
 		var bhModeSel = E('select', { 'class': 'zmesh-select', 'disabled': disAttr }, [
-			E('option', { 'value': 'auto', 'selected': cfg.backhaul_mode !== 'wired' && cfg.backhaul_mode !== 'wireless' ? 'selected' : null }, _('Wired first; auto-failover to wireless backhaul')),
-			E('option', { 'value': 'wired', 'selected': cfg.backhaul_mode === 'wired' ? 'selected' : null }, _('Wired Backhaul Only')),
-			E('option', { 'value': 'wireless', 'selected': cfg.backhaul_mode === 'wireless' ? 'selected' : null }, _('Wireless Backhaul Only (802.11s / WDS)'))
+			E('option', { 'value': 'auto', 'selected': cfg.backhaul_mode === 'auto' ? 'selected' : null }, _('Wired first; auto-failover to wireless backhaul')),
+			E('option', { 'value': 'wired', 'selected': cfg.backhaul_mode !== 'auto' && cfg.backhaul_mode !== 'wireless' ? 'selected' : null }, _('Wired Backhaul Only')),
+			E('option', { 'value': 'wireless', 'selected': cfg.backhaul_mode === 'wireless' ? 'selected' : null }, _('Wireless Backhaul Only (802.11s)'))
 		]);
-		var bhChSel = E('select', { 'class': 'zmesh-select', 'disabled': disAttr },
-			[ '36', '40', '44', '48', '52', '56', '60', '64', '100', '104', '108', '112', '116', '120', '124', '128', '132', '136', '140', '144', '149', '153', '157', '161', '165' ].map(function(c) {
-				var n = Number(c);
-				var isDfs = (n >= 52 && n <= 144);
-				return E('option', { 'value': c, 'selected': String(cfg.backhaul_channel || '36') === c ? 'selected' : null },
-					(_('5G Channel') + ' ') + c + (isDfs ? ' (DFS)' : ''));
-			}));
-		var meshIdIn = E('input', { 'class': 'zmesh-input', 'value': cfg.mesh_id || 'ZMESH-11S-BACKHAUL', 'disabled': disAttr });
+		var bhChOpts = [ '36', '40', '44', '48', '149', '153', '157', '161', '165' ];
+		var curBhCh = String(cfg.backhaul_channel || '36');
+		var bhChLabel = _('5G Channel');
+		var isZhCh = bhChLabel !== '5G Channel';
+		var bhChNodes = bhChOpts.map(function(c) {
+			return E('option', { 'value': c, 'selected': curBhCh === c ? 'selected' : null },
+				(bhChLabel + ' ') + c);
+		});
+		if (curBhCh && bhChOpts.indexOf(curBhCh) < 0) {
+			var curBhNum = Number(curBhCh);
+			var isCurDfs = curBhNum >= 52 && curBhNum <= 144;
+			var curTag = isZhCh ? (isCurDfs ? '（当前 DFS）' : '（当前）') : (isCurDfs ? ' (Current DFS)' : ' (Current)');
+			bhChNodes.push(E('option', { 'value': curBhCh, 'selected': 'selected' },
+				(bhChLabel + ' ') + curBhCh + curTag));
+		}
+		var bhChSel = E('select', { 'class': 'zmesh-select', 'disabled': disAttr }, bhChNodes);
+		var meshIdIn = E('input', { 'class': 'zmesh-input', 'value': cfg.mesh_id || 'ZMesh-11S-BACKHAUL', 'disabled': disAttr });
 		var meshKeyIn = E('input', { 'class': 'zmesh-input', 'type': 'password', 'value': cfg.mesh_key || '', 'placeholder': _('8~63 character key; leave empty to keep current'), 'disabled': disAttr });
-		var meshRssiIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '-95', 'max': '-40', 'value': String(cfg.mesh_rssi_threshold || -78), 'disabled': disAttr });
-		var marketSignIn = E('input', { 'class': 'zmesh-input', 'value': cfg.market_sign || '8000', 'maxlength': '16', 'disabled': disAttr });
-		var meshV2Chk = E('input', { 'type': 'checkbox', 'checked': cfg.mesh_v2 ? 'checked' : null, 'disabled': disAttr });
+		var meshRssiVal = (cfg.mesh_rssi_threshold !== undefined && cfg.mesh_rssi_threshold !== null) ? String(cfg.mesh_rssi_threshold) : '-78';
+		var meshRssiIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '-95', 'max': '0', 'value': meshRssiVal, 'disabled': disAttr });
 		var wpsGateChk = E('input', { 'type': 'checkbox', 'checked': cfg.wps_gate_1905 !== false ? 'checked' : null, 'disabled': disAttr });
 		var woeInfo = (cfg.woe && typeof cfg.woe === 'object') ? cfg.woe : { supported: false };
 		var woeChk = E('input', {
@@ -124,7 +144,7 @@ return view.extend({
 		function renderTimers() {
 			if (!timerState.length) {
 				dom.content(timerHost, E('div', { 'class': 'zmesh-sub' },
-					_('No schedule rules configured (supports mesh-wide night LED off, fronthaul/guest Wi-Fi quiet hours, and scheduled reboot; never triggers before NTP sync).')));
+					_('No schedule rules configured. Possible are: LEDs off at night, Wi-Fi or guest Wi-Fi off, and a reboot of this unit.')));
 				return;
 			}
 			var rows = timerState.map(function(tr, idx) {
@@ -168,10 +188,10 @@ return view.extend({
 								endInput.removeAttribute('disabled');
 						}
 					}, [
-						E('option', { 'value': 'led', 'selected': tr.scope === 'led' ? 'selected' : null }, _('Mesh-Wide Night LED Off')),
-						E('option', { 'value': 'all', 'selected': tr.scope === 'all' ? 'selected' : null }, _('Mesh-Wide Fronthaul Wi-Fi Quiet')),
-						E('option', { 'value': 'guest', 'selected': tr.scope === 'guest' ? 'selected' : null }, _('Guest Wi-Fi Quiet Only')),
-						E('option', { 'value': 'reboot', 'selected': tr.scope === 'reboot' ? 'selected' : null }, _('Scheduled Reboot (Start Time Only)'))
+						E('option', { 'value': 'led', 'selected': tr.scope === 'led' ? 'selected' : null }, _('LEDs off (this unit and nodes that support it)')),
+						E('option', { 'value': 'all', 'selected': tr.scope === 'all' ? 'selected' : null }, _('Wi-Fi off (this unit and nodes that support it)')),
+						E('option', { 'value': 'guest', 'selected': tr.scope === 'guest' ? 'selected' : null }, _('Guest Wi-Fi off')),
+						E('option', { 'value': 'reboot', 'selected': tr.scope === 'reboot' ? 'selected' : null }, _('Reboot this unit (start time only)'))
 					])),
 					E('td', {}, E('input', { 'class': 'zmesh-input zmesh-input-sm', 'type': 'time', 'value': tr.start, 'disabled': disAttr, 'change': function() { tr.start = this.value; } })),
 					E('td', {}, endInput),
@@ -197,7 +217,7 @@ return view.extend({
 
 		var aclModeSel = E('select', { 'class': 'zmesh-select', 'disabled': disAttr }, [
 			E('option', { 'value': 'disabled', 'selected': cfg.acl_mode !== 'deny' && cfg.acl_mode !== 'allow' ? 'selected' : null }, _('Disable MAC Access Control')),
-			E('option', { 'value': 'deny', 'selected': cfg.acl_mode === 'deny' ? 'selected' : null }, _('Blacklist (Block listed clients across all nodes and kick immediately)')),
+			E('option', { 'value': 'deny', 'selected': cfg.acl_mode === 'deny' ? 'selected' : null }, _('Blacklist (listed clients cannot connect)')),
 			E('option', { 'value': 'allow', 'selected': cfg.acl_mode === 'allow' ? 'selected' : null }, _('Whitelist (Allow only listed clients to associate)'))
 		]);
 		var aclMacs = Array.isArray(cfg.acl_macs) ? cfg.acl_macs.slice() : [];
@@ -209,7 +229,7 @@ return view.extend({
 		nodes.forEach(function(n) {
 			(n.clients || []).forEach(function(c) {
 				var m = String(c.mac || '').toLowerCase();
-				if (m && !seenCli[m]) {
+				if (m && !seenCli[m] && c.conn_type !== 'wired') {
 					seenCli[m] = true;
 					onlineClientOpts.push(E('option', { 'value': m }, [ m + ' (' + (n.alias || n.hostname || n.node_id) + ')' ]));
 				}
@@ -249,7 +269,7 @@ return view.extend({
 		function renderAclTags() {
 			if (!aclMacs.length) {
 				dom.content(aclTagsHost, E('div', { 'class': 'zmesh-sub' },
-					_('List is empty. Added entries will sync to the controller and all compatible Mesh agents.')));
+					_('The list is empty')));
 				return;
 			}
 			dom.content(aclTagsHost, E('div', { 'class': 'zmesh-mac-tags' }, aclMacs.map(function(m, idx) {
@@ -287,7 +307,7 @@ return view.extend({
 		var halRows = nodes.map(function(n) {
 			var r0 = (n.radios && n.radios[0]) || {};
 			var drv = String(n.driver || r0.driver || '');
-			var accelName = (drv === 'mtwifi') ? _('MTK WED Hardware Offload') : ((drv === 'ath11k' || drv === 'ath12k') ? _('QCA Hardware Offload') : _('Wireless Hardware Offload (WOE)'));
+			var accelName = (drv === 'mtwifi' || drv === 'mt76') ? _('MTK WED Hardware Offload') : ((drv === 'ath11k' || drv === 'ath12k') ? _('QCA Hardware Offload') : _('Wireless Hardware Offload (WOE)'));
 			var accel = (r0.woe && r0.woe.supported) ?
 				(r0.woe.active ? (accelName + (' ' + _('Enabled'))) : (accelName + (' ' + _('Not Enabled')))) :
 				(n.proto === 'zte-1905' ? _('ZTE Standard Forwarding') :
@@ -316,7 +336,6 @@ return view.extend({
 					roam_11r: r11Sel.value,
 					ieee80211r: r11Sel.value !== '0',
 					mobility_domain: mdIn.value,
-					ft_over_ds: ftDsSel.value === '1',
 					ieee80211k: k11.checked,
 					ieee80211v: v11.checked,
 					band_steer: bandSteerChk.checked,
@@ -325,6 +344,15 @@ return view.extend({
 					roam_rssi_2g: Number(rssi2gIn.value),
 					roam_rssi_5g: Number(rssi5gIn.value),
 					rssi_steer_threshold: Number(rssi5gIn.value),
+					roam_assoc_grace_ms: Number(roamGraceIn.value),
+					roam_accept_lock_ms: Number(roamLockIn.value),
+					roam_weak_samples: Number(roamWeakIn.value),
+					roam_cooldown_enable: roamCooldownChk.checked,
+					roam_cooldown: Number(roamCooldownIn.value),
+					roam_anti_pingpong: roamAntiPPChk.checked,
+					roam_anti_pingpong_ms: Number(roamAntiPPmsIn.value),
+					roam_anti_pingpong_rssi: Number(roamAntiPPrssiIn.value),
+					roam_reject_backoff_ms: Number(roamRejectBackoffIn.value),
 					roam_force: roamForceChk.checked,
 					beacon_interval: Number(beaconIntIn.value),
 					backhaul_mode: bhModeSel.value,
@@ -333,8 +361,6 @@ return view.extend({
 					mesh_key: meshKeyIn.value,
 					mesh_rssi_threshold: Number(meshRssiIn.value),
 					woe_hw_offload: woeInfo.supported ? woeChk.checked : undefined,
-					market_sign: marketSignIn.value,
-					mesh_v2: meshV2Chk.checked,
 					wps_gate_1905: wpsGateChk.checked,
 					acl_mode: aclModeSel.value,
 					acl_macs: aclMacs,
@@ -493,30 +519,52 @@ return view.extend({
 				E('div', { 'class': 'zmesh-form' }, [
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('802.11r Fast Transition (FT)')), r11Sel ]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Mobility Domain')), mdIn ]),
-					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('802.11r Transition Mode')), ftDsSel ]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('802.11k Neighbor Reports')), k11 ]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('802.11v Weak-Signal Steering')), v11 ]),
 					E('div', { 'class': 'zmesh-row' }, [
 						E('label', {}, _('Active BTM Roam Arbitrator')),
 						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
 							roamAutoChk,
-							(' ' + _('Enable proactive Soft/Hard BTM steering (disabling keeps L0 <1ms flush and L1 802.11k neighbor reports active)'))
+							(' ' + _('Ask clients with a weak signal to move to a better node. Clients that keep moving back and forth are left alone for 20 minutes'))
 						])
 					]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('5G Band Steering')), bandSteerChk ]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Anti-Ping-Pong Hysteresis (dB)')), roamHystIn ]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('2.4G Roaming Threshold (dBm)')), rssi2gIn ]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('5G Roaming Threshold (dBm)')), rssi5gIn ]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Post-Association Roam Grace (ms)')), roamGraceIn ]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Post-BTM Accept Lock (ms)')), roamLockIn ]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Weak-Signal Confirm Samples')), roamWeakIn ]),
 					E('div', { 'class': 'zmesh-row' }, [
-						E('label', {}, _('Weak-Signal Force Kick')),
+						E('label', {}, _('Enable Post-Roam Cooldown')),
+						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
+							roamCooldownChk,
+							(' ' + _('Lock steering for the cooldown seconds after an accepted roam (anti-ping-pong)'))
+						])
+					]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Post-Roam Cooldown (seconds)')), roamCooldownIn ]),
+					E('div', { 'class': 'zmesh-row' }, [
+						E('label', {}, _('Anti-Ping-Pong Protection')),
+						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
+							roamAntiPPChk,
+							(' ' + _('Block bouncing straight back to the previous node unless signal is <= -80 dBm'))
+						])
+					]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Anti-Ping-Pong Window (ms)')), roamAntiPPmsIn ]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Anti-Ping-Pong Release RSSI (dBm)')), roamAntiPPrssiIn ]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('BTM Reject Retry Backoff (ms)')), roamRejectBackoffIn ]),
+					E('div', { 'class': 'zmesh-row' }, [
+						E('label', {}, _('Disconnect When Steering by Hand')),
 						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
 							roamForceChk,
-							(' ' + _('Disconnect and steer client when signal stays 8 dB below threshold and another online node is available'))
+							(' ' + _('A client that is steered to another node by hand is disconnected if it does not move by itself. Automatic steering does this only when the client reported that it hears the other node'))
 						])
 					]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Beacon Interval (40~1000 ms)')), beaconIntIn ]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Backhaul Link Policy')), bhModeSel ]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Wireless Backhaul Channel')), bhChSel ]),
+					cfg.backhaul_available === false ? E('p', { 'class': 'alert-message warning' }, _('The package zmesh-backhaul is not installed: there is no wireless backhaul, only the wired one is used.')) : '',
+					E('p', { 'class': 'zmesh-sub' }, _('Wireless backhaul moves the 5G radio of the controller to this channel, and that of a node while it needs it. A move never starts a radar check, so 160 MHz may become 80 MHz; to keep 160 MHz, set the 5G radio itself to this channel. A node must have been connected by cable or fibre once to get the key.')),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('802.11s Backhaul Mesh ID')), meshIdIn ]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('802.11s Backhaul Key')), meshKeyIn ]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('802.11s Min Join RSSI')), meshRssiIn ]),
@@ -535,14 +583,6 @@ return view.extend({
 							wpsGateChk,
 							(' ' + _('Only issue wireless credentials to new devices while the pairing window is open; paired agents auto-sync updates (recommended)'))
 						])
-					]),
-					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('ZTE MarketSign')), marketSignIn ]),
-					E('div', { 'class': 'zmesh-row' }, [
-						E('label', {}, _('Strict MarketSign Verification')),
-						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
-							meshV2Chk,
-							(' ' + _('Disabled by default for compatibility with both retail and carrier ZTE devices'))
-						])
 					])
 				])
 			]),
@@ -550,17 +590,20 @@ return view.extend({
 				E('div', { 'class': 'zmesh-head' }, [
 					E('div', {}, [
 						E('h3', { 'class': 'zmesh-title' }, _('Schedule Rules')),
-						E('div', { 'class': 'zmesh-sub' }, _('Configure scheduled LED off, Wi-Fi quiet hours, and maintenance reboots (supports overnight ranges)'))
+						E('div', { 'class': 'zmesh-sub' }, _('Rules may run past midnight; the day is the one they start on. With the wireless backhaul on, 5G stays on'))
 					]),
 					addTimerBtn
 				]),
+				cfg.timers_wait ? E('div', { 'class': 'zmesh-banner zmesh-banner-warn' }, [
+					E('span', {}, _('This unit has not got the time from a time server yet. No rule runs until then.'))
+				]) : '',
 				timerHost
 			]),
 			E('div', { 'class': 'zmesh-card' }, [
 				E('div', { 'class': 'zmesh-head' }, [
 					E('div', {}, [
 						E('h3', { 'class': 'zmesh-title' }, _('MAC Access Control')),
-						E('div', { 'class': 'zmesh-sub' }, _('Configure whitelist/blacklist and sync across all Mesh nodes to prevent roaming bypass'))
+						E('div', { 'class': 'zmesh-sub' }, _('The list applies to all Wi-Fi networks of this unit and to the main Wi-Fi of nodes with the same firmware. EasyMesh and stock ZTE nodes take the blacklist if they support it, never the whitelist'))
 					])
 				]),
 				E('div', { 'class': 'zmesh-form', 'style': 'margin-bottom:12px;' }, [
@@ -574,6 +617,12 @@ return view.extend({
 						])
 					]) : ''
 				]),
+				cfg.acl_mlo ? E('div', { 'class': 'zmesh-banner zmesh-banner-warn' }, [
+					E('span', {}, _('Wi-Fi 7 MLO networks on this unit do not use the list: a blocked client can still connect there'))
+				]) : '',
+				!isAgent && (cfg.acl_mode === 'deny' || cfg.acl_mode === 'allow') && api.noBlockNodes(nodes).length ? E('div', { 'class': 'zmesh-banner zmesh-banner-warn' }, [
+					E('span', {}, [ _('These nodes do not enforce the list, a client it keeps out can still connect there:') + ' ' + api.noBlockNodes(nodes).join(', ') ])
+				]) : '',
 				aclTagsHost,
 				!isAgent ? E('div', { 'style': 'margin-top:16px;' }, [ saveAdvBtn ]) : ''
 			]),

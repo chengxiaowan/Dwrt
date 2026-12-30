@@ -11,6 +11,9 @@
 
 #include "fttr_event.h"
 
+struct ubus_context;
+struct ubus_subscriber;
+
 #ifndef ZTE_PON_IOC_GET_DIAG_SNAP
 #define ZTE_PON_DIAG_SNAP_VERSION	1U
 #define ZTE_PON_DIAG_SCALAR_COUNT	176U
@@ -382,6 +385,12 @@ struct zte_uci_cfg {
 	bool fttr_slave;
 	char fttr_loid[28];
 	char fttr_loid_passwd[16];
+	uint8_t huawei_ont_image_mode;
+	uint16_t huawei_ext_ont2_ability;
+	uint8_t huawei_me350_attr7_raw[25];
+	uint8_t huawei_me350_attr7_raw_len;
+	uint8_t huawei_me373_attr14_raw[25];
+	uint8_t huawei_me373_attr14_raw_len;
 };
 
 const char *zte_get_net_cfg_path(void);
@@ -671,6 +680,14 @@ struct zte_pond_ctx {
 	bool led_pon_uci_owned;
 	bool led_los_uci_owned;
 	bool led_net_uci_owned;
+	int8_t led_net_wan_mode;    /* -1 unknown, -2 bridged/transparent, 0 off, 1 dialing, 2 online */
+	bool led_net_wan_dirty;     /* netifd event arrived: refresh WAN state once */
+	struct ubus_context *led_net_ubus;
+	struct ubus_subscriber *led_net_sub_wan;
+	struct ubus_subscriber *led_net_sub_wan6;
+	bool led_net_sub_wan_ok;    /* wan subscriber currently bound to an object */
+	bool led_net_sub_wan6_ok;   /* v6 subscriber currently bound to an object */
+	uint64_t next_net_resub_ms;
 	uint64_t next_led_poll_ms;
 	uint64_t next_led_own_check_ms;
 	uint64_t next_peers_sync_ms;

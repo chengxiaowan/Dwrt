@@ -3,7 +3,8 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zte-fttrd
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=30
+PKG_RELEASE:=37
+PKG_CONFIG_DEPENDS:=CONFIG_PACKAGE_g7615-ct105-ddm CONFIG_PACKAGE_zte-fttrd
 PKG_FILE_DEPENDS:=$(CURDIR)/src $(CURDIR)/files
 PKG_LICENSE:=GPL-2.0-only
 
@@ -19,6 +20,14 @@ define Package/zte-fttrd
   DEPENDS:=@TARGET_zte +kmod-zte-zx279201 +kmod-i2c-gpio +libubox +libubus +libuci +libblobmsg-json
 endef
 
+define Package/g7615-ct105-ddm
+  SECTION:=net
+  CATEGORY:=Network
+  SUBMENU:=PON & Optical
+  TITLE:=G7615 CT VID 105 raw downstream UX3326 diagnostics
+  DEPENDS:=@TARGET_zte_zx279133
+endef
+
 define Package/zte-fttrd/conffiles
 /etc/config/zte_fttr
 endef
@@ -31,7 +40,12 @@ define Build/Prepare
 	$(CP) ./src/* $(PKG_BUILD_DIR)/
 endef
 
-define Build/Compile
+define Build/Compile/ddm
+	$(TARGET_CC) $(TARGET_CFLAGS) $(PKG_BUILD_DIR)/ct105_ddm.c \
+		$(TARGET_LDFLAGS) -o $(PKG_BUILD_DIR)/g7615-ct105-ddm
+endef
+
+define Build/Compile/daemon
 	$(TARGET_CC) $(TARGET_CFLAGS) \
 		$(PKG_BUILD_DIR)/zte_fttrd.c \
 		$(PKG_BUILD_DIR)/ux3326.c \
@@ -42,6 +56,16 @@ define Build/Compile
 		$(PKG_BUILD_DIR)/loid_auth.c \
 		$(TARGET_LDFLAGS) -lubox -lubus -luci -lblobmsg_json \
 		-o $(PKG_BUILD_DIR)/zte-fttrd
+endef
+
+define Build/Compile
+	$(if $(CONFIG_PACKAGE_g7615-ct105-ddm),$(call Build/Compile/ddm))
+	$(if $(CONFIG_PACKAGE_zte-fttrd),$(call Build/Compile/daemon))
+endef
+
+define Package/g7615-ct105-ddm/install
+	$(INSTALL_DIR) $(1)/usr/sbin
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/g7615-ct105-ddm $(1)/usr/sbin/
 endef
 
 define Package/zte-fttrd/install
@@ -58,3 +82,4 @@ define Package/zte-fttrd/install
 endef
 
 $(eval $(call BuildPackage,zte-fttrd))
+$(eval $(call BuildPackage,g7615-ct105-ddm))

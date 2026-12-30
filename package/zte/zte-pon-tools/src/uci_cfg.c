@@ -791,6 +791,8 @@ const char *zte_omci_me_name(uint16_t class_id)
 	case 310: return "MulticastSubscriberConfigInfo";
 	case 329: return "VirtualEthernetInterfacePoint";
 	case 332: return "EnhancedSecurityControl";
+	case 350: return "HuaweiOntImageMode";
+	case 373: return "HuaweiExtendedOnt2Ability";
 	case 65529: return "CTC_ExtONUAuth";
 	case 65530: return "CTC_LOIDAuth";
 	default: return "ME";
@@ -1236,7 +1238,9 @@ int zte_parse_paramtag_buf(const uint8_t *buf, size_t len,
 	if (!out->vssn[0] && strlen(raw_2182) == 8U)
 		snprintf(out->vssn, sizeof(out->vssn), "%.*s",
 			 (int)(sizeof(out->vssn) - 1), raw_2182);
-	else if (!out->sn[0] && is_valid_gpon_sn12(raw_2182))
+	else if ((!out->sn[0] || !is_valid_gpon_sn12(out->sn)) &&
+		 !is_valid_vendor_vssn(out->vendor_id, out->vssn) &&
+		 is_valid_gpon_sn12(raw_2182))
 		snprintf(out->sn, sizeof(out->sn), "%.*s",
 			 (int)(sizeof(out->sn) - 1), raw_2182);
 	if ((strncasecmp(out->vendor_id, "SKYW", 4U) == 0 ||
@@ -1792,20 +1796,15 @@ static bool dt_read_be32_u32(const char *path, uint32_t *out)
 	return *out != 0U;
 }
 
-int zte_find_gpon_i2c_bus(void)
+static int dt_find_i2c_bus_by_phandle(const char * const *dt_paths,
+				      size_t npaths, int skip_bus)
 {
-	static const char * const dt_paths[] = {
-		"/sys/firmware/devicetree/base/soc/ethernet@19000000/pon/zte,gpon-i2c",
-		"/sys/firmware/devicetree/base/soc/nppt@19000000/pon/zte,gpon-i2c",
-		"/proc/device-tree/soc/ethernet@19000000/pon/zte,gpon-i2c",
-		"/proc/device-tree/soc/nppt@19000000/pon/zte,gpon-i2c",
-	};
 	uint32_t want_ph = 0;
 	DIR *dir;
 	struct dirent *de;
 	size_t i;
 
-	for (i = 0; i < sizeof(dt_paths) / sizeof(dt_paths[0]); i++) {
+	for (i = 0; i < npaths; i++) {
 		if (dt_read_be32_u32(dt_paths[i], &want_ph))
 			break;
 	}
@@ -1827,6 +1826,8 @@ int zte_find_gpon_i2c_bus(void)
 		idx = strtol(de->d_name + 4, &end, 10);
 		if (!end || *end != '\0' || idx < 0 || idx > INT_MAX)
 			continue;
+		if ((int)idx == skip_bus)
+			continue;
 		if ((size_t)snprintf(ph_path, sizeof(ph_path),
 				     "/sys/bus/i2c/devices/%s/of_node/phandle",
 				     de->d_name) >= sizeof(ph_path))
@@ -1840,15 +1841,43 @@ int zte_find_gpon_i2c_bus(void)
 	return -1;
 }
 
+int zte_find_gpon_i2c_bus(void)
+{
+	static const char * const dt_paths[] = {
+		"/sys/firmware/devicetree/base/soc/ethernet@19000000/pon/zte,gpon-i2c",
+		"/sys/firmware/devicetree/base/soc/nppt@19000000/pon/zte,gpon-i2c",
+		"/proc/device-tree/soc/ethernet@19000000/pon/zte,gpon-i2c",
+		"/proc/device-tree/soc/nppt@19000000/pon/zte,gpon-i2c",
+	};
+
+	return dt_find_i2c_bus_by_phandle(dt_paths,
+					  sizeof(dt_paths) / sizeof(dt_paths[0]),
+					  -1);
+}
+
 int zte_find_pon_i2c_bus(void)
 {
+	static const char * const pri_dt_paths[] = {
+		"/sys/firmware/devicetree/base/soc/ethernet@19000000/pon/zte,pri-i2c",
+		"/sys/firmware/devicetree/base/soc/nppt@19000000/pon/zte,pri-i2c",
+		"/proc/device-tree/soc/ethernet@19000000/pon/zte,pri-i2c",
+		"/proc/device-tree/soc/nppt@19000000/pon/zte,pri-i2c",
+	};
 	int gpon_bus = zte_find_gpon_i2c_bus();
-	DIR *dir = opendir("/sys/bus/i2c/devices");
+	int pri_bus = dt_find_i2c_bus_by_phandle(
+		pri_dt_paths, sizeof(pri_dt_paths) / sizeof(pri_dt_paths[0]),
+		gpon_bus);
+	DIR *dir;
 	struct dirent *de;
 	char alias_rel[128] = "", alias_full[256] = "";
 	char alias_real[PATH_MAX] = "";
 	bool have_alias = false;
 	int best_idx = -1, best_score = 0, fallback = -1;
+
+	if (pri_bus >= 0)
+		return pri_bus;
+
+	dir = opendir("/sys/bus/i2c/devices");
 
 	if (!dir)
 		return -1;
@@ -2370,6 +2399,40 @@ static void apply_common_pon_opt(struct zte_uci_cfg *cfg, const char *key,
 			parse_enh_psk_opt(cfg, val);
 	} else if ((!strcmp(key, "enh_sec_psk") || !strcmp(key, "enh_custom_psk")) && *val) {
 		parse_enh_psk_opt(cfg, val);
+	} else if ((!strcmp(key, "huawei_ont_image_mode") ||
+		    !strcmp(key, "huawei_me350_attr7")) && *val) {
+		if (!strncasecmp(val, "hex:", 4)) {
+			const char *h = val + 4;
+			size_t hlen = strlen(h);
+
+			if (hlen >= 2U && hlen <= 50U && (hlen & 1U) == 0U &&
+			    zte_hex_to_bytes(h, cfg->huawei_me350_attr7_raw, hlen / 2U))
+				cfg->huawei_me350_attr7_raw_len = (uint8_t)(hlen / 2U);
+		} else {
+			unsigned long v = strtoul(val, NULL, 0);
+
+			if (v <= 0xffUL) {
+				cfg->huawei_ont_image_mode = (uint8_t)v;
+				cfg->huawei_me350_attr7_raw_len = 0U;
+			}
+		}
+	} else if ((!strcmp(key, "huawei_ext_ont2_ability") ||
+		    !strcmp(key, "huawei_me373_attr14")) && *val) {
+		if (!strncasecmp(val, "hex:", 4)) {
+			const char *h = val + 4;
+			size_t hlen = strlen(h);
+
+			if (hlen >= 2U && hlen <= 50U && (hlen & 1U) == 0U &&
+			    zte_hex_to_bytes(h, cfg->huawei_me373_attr14_raw, hlen / 2U))
+				cfg->huawei_me373_attr14_raw_len = (uint8_t)(hlen / 2U);
+		} else {
+			unsigned long v = strtoul(val, NULL, 0);
+
+			if (v <= 0xffffUL) {
+				cfg->huawei_ext_ont2_ability = (uint16_t)v;
+				cfg->huawei_me373_attr14_raw_len = 0U;
+			}
+		}
 	} else if ((!strcmp(key, "oam_operator") || !strcmp(key, "operator") ||
 		    !strcmp(key, "profile") || !strcmp(key, "oam_profile")) && *val) {
 		snprintf(cfg->oam_profile, sizeof(cfg->oam_profile), "%s", val);
@@ -2744,6 +2807,7 @@ int zte_load_uci_cfg(const char *pon_cfg_path, const char *legacy_zte_cfg_path,
 	out->enh_sec_enable = true;
 	out->enh_row_mode = ZTE_ENH_ROW_AUTO;
 	out->enh_psk_src = ZTE_PSK_SN_SN;
+	out->huawei_ont_image_mode = 1U;
 	out->ctc_oui[0] = 0x11;
 	out->ctc_oui[1] = 0x11;
 	out->ctc_oui[2] = 0x11;

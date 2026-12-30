@@ -27,9 +27,23 @@ extern "C" {
 #define ZMESH_ROAM_ACCEPT_LOCK_MS    10000ULL
 #define ZMESH_ROAM_INFLIGHT_WAIT_MS  12000ULL
 #define ZMESH_ROAM_HARD_DWELL_MS     6000ULL
+#define ZMESH_ROAM_ANTI_PINGPONG_MS  120000ULL
+#define ZMESH_ROAM_ANTI_PINGPONG_RSSI_DBM -80
 #define ZMESH_ROAM_BACKOFF_1_MS      45000ULL
 #define ZMESH_ROAM_BACKOFF_2_MS      120000ULL
 #define ZMESH_ROAM_BACKOFF_3_MS      1800000ULL
+/* 3 steered moves within 60 s: no steering of this client for 20 minutes */
+#define ZMESH_ROAM_BOUNCE_MOVES      3U
+#define ZMESH_ROAM_BOUNCE_WINDOW_MS  60000ULL
+#define ZMESH_ROAM_BOUNCE_LOCK_MS    1200000ULL
+/* 802.11k beacon reports: a value counts for 15 s, one channel per second is asked */
+#define ZMESH_ROAM_MEAS_SLOTS        16U
+#define ZMESH_ROAM_MEAS_VALID_MS     15000ULL
+#define ZMESH_ROAM_MEAS_STEP_MS      1000ULL
+/* Channels of other nodes per round; with its own all answers are still valid at the end */
+#define ZMESH_ROAM_MEAS_CHANS        6U
+#define ZMESH_ROAM_MEAS_LIST         32U
+#define ZMESH_ROAM_MAX_PINS          64U
 #define ZMESH_ROAM_ADJ_SLOTS         (ZMESH_MAX_NODES + 1U) /* slot 0 = controller, 1..16 = nodes */
 #define ZMESH_ROAM_TRACE_RING_SZ     16U
 #define ZMESH_ROAM_MAX_CAND_POOL     64U
@@ -65,12 +79,57 @@ struct zmesh_sta_track_entry {
 	/* M4: Two-phase Soft->Hard BTM & 45s->120s->1800s exponential backoff state */
 	uint64_t cooldown_until_ms;
 	uint8_t  reject_streak;
+	bool     reject_from_weak;
 	uint64_t critical_low_since_ms;
 	bool     btm_inflight;
 	bool     btm_was_hard;
+	bool     btm_from_weak;
 	uint64_t btm_sent_ms;
 	uint8_t  btm_target_bssid[6];
+	/* Anti-ping-pong: previous owner before the latest cross-node roam */
+	uint8_t  prev_owner_al[6];
+	uint64_t prev_owner_ms;
+
+	/* Ping-pong lock: times of the last steered moves, end of the lock */
+	uint64_t move_ms[ZMESH_ROAM_BOUNCE_MOVES - 1U];
+	uint64_t bounce_until_ms;
+	uint64_t last_accept_ms;
+
+	/* What the client itself hears of the other APs (beacon reports) */
+	struct {
+		uint8_t  bssid[6];
+		int8_t   dbm;
+		uint64_t ms;		/* 0 = free */
+	} meas[ZMESH_ROAM_MEAS_SLOTS];
+	uint64_t meas_round_ms;		/* Start of this round of requests, 0 = none */
+	uint64_t meas_sent_ms;
+	struct {
+		uint8_t  op_class;
+		uint8_t  channel;
+		uint8_t  token;		/* Number of the request, 0 = none */
+		bool     answered;
+	} meas_ch[ZMESH_ROAM_MEAS_CHANS + 1U];	/* The requests of this round */
+	uint8_t  meas_step;		/* Requests of this round sent so far */
+	uint8_t  meas_first;		/* Channel this round began with */
+	uint8_t  meas_rounds;		/* Rounds without a move: each waits longer */
+	bool     meas_unsup;		/* Cannot or does not answer, until it moves */
 };
+
+/* Client bound to a node and/or band on the pages */
+struct zmesh_roam_pin {
+	uint8_t mac[6];
+	uint8_t node_al[6];		/* All zero: any node */
+	uint8_t band;			/* 0=2.4G, 1=5G, 2=6G, 0xFF: any */
+};
+
+/*
+ * Ask a client of this unit for a beacon report of one channel. Returns the
+ * number of the request (1..255), which the reports repeat, or 0: not
+ * possible (the client does not support it).
+ */
+typedef uint8_t (*zmesh_roam_meas_fn)(void *ctx, const uint8_t sta_mac[6],
+				   const uint8_t bssid[6], uint8_t op_class,
+				   uint8_t channel, const char *ssid);
 
 struct zmesh_node_tel_sched {
 	bool     policy_pushed;
@@ -126,6 +185,11 @@ struct zmeshd_roam_engine {
 	struct zmesh_node_tel_sched  node_sched[ZMESH_MAX_NODES];
 	int8_t                       adj_roam_weight[ZMESH_ROAM_ADJ_SLOTS][ZMESH_ROAM_ADJ_SLOTS];
 
+	struct zmesh_roam_pin        pins[ZMESH_ROAM_MAX_PINS];
+	size_t                       pin_count;
+	zmesh_roam_meas_fn           meas_req;	/* NULL: no measurements */
+	void                        *meas_ctx;
+
 	/* Off-stack scratch pools keeping all AArch64 stack frames < 700 B */
 	struct zmesh_roam_cand_bss   cand_pool[ZMESH_ROAM_MAX_CAND_POOL];
 	struct zmesh_roam_steer_plan plan_scratch[ZMESH_ROAM_MAX_PLANS_TICK];
@@ -134,6 +198,17 @@ struct zmeshd_roam_engine {
 	uint64_t                     bucket_window_ms;
 	uint8_t                      bucket_global_used;
 	uint8_t                      bucket_slot_used[ZMESH_ROAM_ADJ_SLOTS];
+
+	/* Configurable roaming timing & anti-ping-pong parameters */
+	uint32_t                     assoc_grace_ms;
+	uint32_t                     accept_lock_ms;
+	uint8_t                      weak_samples;
+	bool                         cooldown_enable;
+	uint32_t                     cooldown_ms;
+	bool                         anti_pingpong;
+	uint32_t                     anti_pingpong_ms;
+	int8_t                       anti_pingpong_rssi;
+	uint32_t                     reject_backoff_ms;
 
 	/* Observability counters & 16-event circular trace */
 	uint64_t                     soft_btm_sent;
@@ -149,6 +224,13 @@ struct zmeshd_roam_engine {
 };
 
 void zmeshd_roam_init(struct zmeshd_roam_engine *eng);
+
+void zmeshd_roam_set_timing(struct zmeshd_roam_engine *eng,
+			    uint32_t assoc_grace_ms, uint32_t accept_lock_ms,
+			    uint8_t weak_samples, bool cooldown_enable,
+			    uint32_t cooldown_sec, bool anti_pingpong,
+			    uint32_t anti_pingpong_ms, int8_t anti_pingpong_rssi,
+			    uint32_t reject_backoff_ms);
 
 struct zmesh_sta_track_entry *
 zmeshd_roam_find_sta(struct zmeshd_roam_engine *eng, const uint8_t sta_mac[6]);
@@ -192,13 +274,15 @@ int8_t zmeshd_roam_smoothed_dbm(const struct zmesh_sta_track_entry *e);
 int8_t zmeshd_roam_effective_weak_thr(const struct zmesh_sta_track_entry *e,
 				      int8_t thr_2g_dbm, int8_t thr_5g_dbm);
 
-/* True iff STA is genuinely weak (smoothed <= thr AND consecutive_weak_samples >= 2 AND past 8s grace) */
-bool zmeshd_roam_is_sta_weak_ready(const struct zmesh_sta_track_entry *e,
+/* True iff STA is genuinely weak (smoothed <= thr AND consecutive_weak_samples >= configured AND past grace) */
+bool zmeshd_roam_is_sta_weak_ready(const struct zmeshd_roam_engine *eng,
+				   const struct zmesh_sta_track_entry *e,
 				   int8_t thr_2g_dbm, int8_t thr_5g_dbm,
 				   uint64_t now_ms);
 
 /* True iff a 2.4G STA is eligible for same-node 2.4G -> 5G upward band steering (M3-R3) */
-bool zmeshd_roam_can_band_steer_up(const struct zmesh_sta_track_entry *e,
+bool zmeshd_roam_can_band_steer_up(const struct zmeshd_roam_engine *eng,
+				   const struct zmesh_sta_track_entry *e,
 				   const char *node_proto_id,
 				   uint64_t now_ms);
 
@@ -230,6 +314,19 @@ void zmeshd_roam_on_btm_report(struct zmeshd_roam_engine *eng,
 			       const uint8_t opt_target_bssid[6],
 			       uint64_t now_ms);
 
+/* Clear stale bounce/cooldown/11k backoff when a client's pin is added or changed */
+void zmeshd_roam_on_pin_changed(struct zmeshd_roam_engine *eng,
+				const uint8_t sta_mac[6]);
+
+/*
+ * 802.11k beacon report of a client. token: number of the request it answers,
+ * mode != 0: refused or not possible, bssid NULL: nothing heard on that channel.
+ */
+void zmeshd_roam_on_beacon_report(struct zmeshd_roam_engine *eng,
+				  const uint8_t sta_mac[6], uint8_t token,
+				  uint8_t mode, const uint8_t bssid[6],
+				  uint8_t rcpi, uint64_t now_ms);
+
 /* M4: Confirm inflight BTM as accepted when datapath FDB migration proves STA roamed */
 void zmeshd_roam_on_datapath_roam(struct zmeshd_roam_engine *eng,
 				  const uint8_t sta_mac[6],
@@ -241,7 +338,8 @@ int16_t zmeshd_roam_score_bss(const struct zmeshd_roam_engine *eng,
 			      uint8_t src_slot,
 			      int8_t cur_rssi_dbm,
 			      bool is_current_bss,
-			      const struct zmesh_roam_cand_bss *cand);
+			      const struct zmesh_roam_cand_bss *cand,
+			      int8_t cross_baseline_dbm);
 
 /*
  * M4: Multi-factor anti-ping-pong arbitrator & per-500ms token bucket (max 2 global,

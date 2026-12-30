@@ -574,6 +574,70 @@ if (type(src) != 'object') {
 	exit(1);
 }
 
+function auth_error(message) {
+	warn("prism-json: " + message + "\n");
+	exit(1);
+}
+
+function checked_users(users) {
+	if (type(users) != 'array')
+		auth_error("mixed/socks users must be an array");
+
+	let result = [];
+	for (let user in users) {
+		if (type(user) != 'object' || type(user.username) != 'string' ||
+		    type(user.password) != 'string' || !length(user.username) || !length(user.password))
+			auth_error("invalid mixed/socks credentials");
+		for (let prev in result)
+			if (prev.username == user.username)
+				auth_error("duplicate mixed/socks username");
+		push(result, { username: user.username, password: user.password });
+	}
+	return result;
+}
+
+// Never pool credentials from separate listeners into a single mixed inbound.
+let auth_inputs = [];
+if (override_en || 'socks_auth' in src) {
+	if ('inbounds' in src && type(src.inbounds) != 'array')
+		auth_error("inbounds must be an array");
+	for (let ib in (src.inbounds || [])) {
+		if (type(ib) != 'object')
+			auth_error("invalid inbound");
+		if (ib.type == 'mixed' || ib.type == 'socks')
+			push(auth_inputs, ib);
+	}
+}
+
+let mixed_users = [];
+if (override_en) {
+	for (let ib in auth_inputs) {
+		if (!('users' in ib))
+			continue;
+		let users = checked_users(ib.users);
+		if (!length(users))
+			continue;
+		if (length(mixed_users) && sprintf('%J', users) != sprintf('%J', mixed_users))
+			auth_error("conflicting mixed/socks users for one generated listener");
+		mixed_users = users;
+	}
+}
+
+// Legacy profile extension. Never pass the non-standard key to sing-box.
+if ('socks_auth' in src) {
+	if (override_en) {
+		if (!length(mixed_users))
+			mixed_users = checked_users([src.socks_auth]);
+	} else {
+		if (length(auth_inputs) != 1)
+			auth_error("socks_auth requires one mixed/socks inbound without override");
+		let ib = auth_inputs[0];
+		if (!('users' in ib) || !length(checked_users(ib.users)))
+			ib.users = checked_users([src.socks_auth]);
+	}
+	delete src.socks_auth;
+}
+
 if (!override_en) {
 	let out_raw = sprintf('%.2J\n', src);
 	let tmp_raw = dst_path + '.uc.' + (getenv('PRISM_PID') || '0');
@@ -822,12 +886,16 @@ if (dp_mode == 'hybrid') {
 	});
 }
 
-push(inbounds, {
+let mixed_in = {
 	type: 'mixed',
 	tag: 'mixed-in',
 	listen: listen_addr,
 	listen_port: mixed_port
-});
+};
+
+if (length(mixed_users))
+	mixed_in.users = mixed_users;
+push(inbounds, mixed_in);
 
 push(inbounds, {
 	type: 'direct',
@@ -844,6 +912,8 @@ if (length(cn_dns_lines) == 0)
 let proxy_dns_lines = split_lines(getenv('PRISM_PROXY_DNS') || '');
 if (length(proxy_dns_lines) == 0)
 	proxy_dns_lines = [ 'https://1.1.1.1/dns-query', 'tls://8.8.8.8:853' ];
+
+let node_dns_lines = split_lines(getenv('PRISM_NODE_DNS') || '');
 
 let dns_servers = [];
 let valid_dns_tags = {};
@@ -895,6 +965,18 @@ for (let i = 0; i < length(proxy_dns_lines); i++) {
 if (remote_dns_tag == null)
 	remote_dns_tag = direct_dns_tag;
 
+let node_dns_tag = null;
+for (let i = 0; i < length(node_dns_lines); i++) {
+	let t = (i == 0) ? 'dns-node' : ('dns-node-' + (i + 1));
+	let srv = parse_dns_server_url(node_dns_lines[i], t, '', bootstrap_ip_dns_tag, tag_map_lc, direct_tags);
+	if (srv) {
+		if (node_dns_tag == null)
+			node_dns_tag = t;
+		valid_dns_tags[t] = true;
+		push(dns_servers, srv);
+	}
+}
+
 let fakeip_srv = {
 	type: 'fakeip',
 	tag: 'dns-fakeip',
@@ -922,7 +1004,25 @@ if (length(local_fip_domains) > 0 || length(local_fip_suffixes) > 0 || length(lo
 	});
 }
 
-function sanitize_dialer_fields(obj) {
+function is_domain_proxy_dialer(obj) {
+	if (type(obj) != 'object')
+		return false;
+	let ot = obj.type || '';
+	if (ot == '' || ot == 'direct' || ot == 'block' || ot == 'dns' || ot == 'selector' || ot == 'urltest')
+		return false;
+	if (type(obj.server) == 'string' && obj.server != '' && !is_ip_literal(obj.server))
+		return true;
+	if (type(obj.peers) == 'array') {
+		for (let peer in obj.peers) {
+			if (type(peer) == 'object' && type(peer.address) == 'string' &&
+			    peer.address != '' && !is_ip_literal(peer.address))
+				return true;
+		}
+	}
+	return false;
+}
+
+function sanitize_dialer_fields(obj, use_node_dns) {
 	if (type(obj) != 'object')
 		return;
 	if (exists(obj, 'detour')) {
@@ -932,25 +1032,31 @@ function sanitize_dialer_fields(obj) {
 		else
 			obj.detour = det;
 	}
+	let apply_node = use_node_dns && node_dns_tag != null && is_domain_proxy_dialer(obj);
+	let fallback_dr = apply_node ? node_dns_tag : bootstrap_ip_dns_tag;
 	if (exists(obj, 'domain_resolver')) {
 		if (type(obj.domain_resolver) == 'string') {
 			if (!exists(valid_dns_tags, obj.domain_resolver))
-				obj.domain_resolver = bootstrap_ip_dns_tag;
+				obj.domain_resolver = fallback_dr;
 		} else if (type(obj.domain_resolver) == 'object') {
 			let dr = shallow_clone_obj(obj.domain_resolver);
 			if (type(dr.server) != 'string' || !exists(valid_dns_tags, dr.server))
-				dr.server = bootstrap_ip_dns_tag;
+				dr.server = fallback_dr;
 			obj.domain_resolver = dr;
+		} else if (apply_node) {
+			obj.domain_resolver = node_dns_tag;
 		} else {
 			delete obj.domain_resolver;
 		}
+	} else if (apply_node) {
+		obj.domain_resolver = node_dns_tag;
 	}
 }
 
 for (let ob in outbounds)
-	sanitize_dialer_fields(ob);
+	sanitize_dialer_fields(ob, true);
 for (let ep in endpoints)
-	sanitize_dialer_fields(ep);
+	sanitize_dialer_fields(ep, true);
 
 let http_clients = [];
 if (type(src.http_clients) == 'array') {
@@ -959,7 +1065,7 @@ if (type(src.http_clients) == 'array') {
 			continue;
 		let clean_hc = shallow_clone_obj(hc);
 		delete clean_hc.domain_strategy;
-		sanitize_dialer_fields(clean_hc);
+		sanitize_dialer_fields(clean_hc, false);
 		push(http_clients, clean_hc);
 	}
 }

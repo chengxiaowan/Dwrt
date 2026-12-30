@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zte-pon-tools
 PKG_VERSION:=3.0
-PKG_RELEASE:=31
+PKG_RELEASE:=33
 PKG_FILE_DEPENDS:=$(CURDIR)/files $(CURDIR)/src
 PKG_LICENSE:=GPL-2.0-only
 
@@ -13,7 +13,7 @@ define Package/zte-pon-tools
   SECTION:=utils
   CATEGORY:=Utilities
   TITLE:=ZTE ZX279133/ZX279132 Native PON v2.2 Daemon & Control Suite
-  DEPENDS:=@TARGET_zte +zte-core +kmod-zte-npu-pon +kmod-i2c-gpio +zlib
+  DEPENDS:=@TARGET_zte +zte-core +kmod-zte-npu-pon +kmod-i2c-gpio +zlib +libubox +libubus
 endef
 
 define Package/zte-pon-tools/description
@@ -43,8 +43,8 @@ endef
 
 define Package/zte-pon-tools/install
 	$(INSTALL_DIR) $(1)/etc/config $(1)/etc/hotplug.d/iface $(1)/etc/init.d \
-		$(1)/etc/uci-defaults $(1)/lib/preinit $(1)/lib/upgrade/keep.d \
-		$(1)/usr/bin $(1)/usr/libexec $(1)/usr/sbin
+		$(1)/etc/uci-defaults $(1)/etc/zte-pon/bob $(1)/lib/preinit \
+		$(1)/lib/upgrade/keep.d $(1)/usr/bin $(1)/usr/libexec $(1)/usr/sbin
 	$(INSTALL_CONF) ./files/pon.config $(1)/etc/config/pon
 	$(INSTALL_DATA) ./files/zte-pon-tools.keep $(1)/lib/upgrade/keep.d/zte-pon-tools
 	$(INSTALL_DATA) ./files/14-zte-pon-wan-guard $(1)/etc/hotplug.d/iface/14-zte-pon-wan-guard

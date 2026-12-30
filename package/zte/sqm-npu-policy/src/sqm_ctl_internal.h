@@ -291,6 +291,7 @@ bool resolve_mac_or_ip(const char *arg, uint8_t mac_out[6], char ip_out[64]);
 bool parse_weights_str(const char *s, uint32_t weights[8]);
 uint32_t count_custom_oaf_lines(const char *path);
 size_t collect_uci_mac_policies(const struct zc_uci_doc *doc, int cur_wday, int cur_min, struct parsed_mac_pol *out, size_t cap);
+size_t keep_device_block_policies(struct parsed_mac_pol *pols, size_t npol);
 void emit_kernel_mac_policy_line(struct zc_buf *kcmd, const struct parsed_mac_pol *mp);
 void emit_kernel_app_limits(const struct zc_uci_doc *doc, struct zc_buf *kcmd);
 void find_client_limit_entry(const struct zc_uci_doc *cl_doc, const uint8_t mac[6], uint64_t *up_bps_out, uint64_t *dn_bps_out, uint32_t *burst_out);
@@ -311,6 +312,19 @@ void append_app_limits_json(struct zc_buf *jb, const struct zc_oaf_catalog *app_
 void sqm_sync_oaf_icons(bool en_oaf);
 void sqm_ensure_oaf_icons_ready(bool en_oaf, const struct zc_oaf_db_info *dbi);
 int cmd_status_json(void);
+int cmd_history_json(int argc, char **argv);
+int cmd_alerts_json(int argc, char **argv);
+int cmd_alerts_ack(int argc, char **argv);
+int sqm_alerts_sync(const char *const *warnings, size_t nwarn);
+int sqm_status_sync_alerts(void);
+int sqm_audit_after_command(const char *sub, int argc, char **argv, int rc);
+int sqm_audit_resolve_session(const char *sid, char *out, size_t out_sz);
+int sqm_audit_snapshot_read(const char *id, char **out, size_t *out_len);
+int sqm_audit_config_read(char **out, size_t *out_len);
+int sqm_audit_config_write(const char *data, size_t len);
+int sqm_audit_record(const char *action, int argc, char **argv,
+		     const char *before, size_t before_len,
+		     const char *after, size_t after_len, int rc);
 int cmd_hist_flush(bool force, bool emit_json, bool if_active);
 int cmd_hist_clear(int argc, char **argv);
 int cmd_mac_clear(int argc, char **argv);

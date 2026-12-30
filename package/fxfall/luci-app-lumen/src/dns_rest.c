@@ -46,6 +46,15 @@ static const char *jstr_r(struct json_object *obj, const char *key)
 	return NULL;
 }
 
+static const char *http_err_str_r(const lumen_http_resp_t *r)
+{
+	if (r && r->body && r->body[0])
+		return r->body;
+	if (r && r->err[0])
+		return r->err;
+	return "request failed";
+}
+
 static void tls_ep(char *out, size_t sz, const char *dom_a, const char *tld, const char *pq)
 {
 	snprintf(out, sz, "%s%s%s.%s%s", "https", "://", dom_a, tld, pq ? pq : "/");
@@ -88,11 +97,26 @@ static int dns_dnspod_v1(bool intl, bool is_del, const char *id, const char *uke
 		tok_k, e_tok, e_root, e_rr, rtype);
 	lumen_http_req_t lreq = { .method = "POST", .url = url, .headers = form_hdr, .header_count = 1, .body = body };
 	lumen_http_resp_t lresp;
-	lumen_http_perform(&lreq, &lresp);
+	int lrc = lumen_http_perform(&lreq, &lresp);
 
 	char rec_id[64] = {0};
-	struct json_object *rarr = NULL;
-	if (lresp.json && json_object_object_get_ex(lresp.json, "records", &rarr) && json_object_is_type(rarr, json_type_array)) {
+	struct json_object *lst = NULL, *rarr = NULL;
+	const char *lcode = (lresp.json && json_object_object_get_ex(lresp.json, "status", &lst)) ? jstr_r(lst, "code") : NULL;
+	bool lok = lrc == 0 && lresp.ok && lcode &&
+	           (strcmp(lcode, "1") == 0 || strcmp(lcode, "10") == 0);
+	if (!lok) {
+		if (err && err_sz) {
+			if (lcode)
+				snprintf(err, err_sz, "DNSPod list code=%s: %.140s",
+				         lcode, lst && jstr_r(lst, "message") ? jstr_r(lst, "message") : "");
+			else
+				snprintf(err, err_sz, "DNSPod list HTTP %ld: %.160s",
+				         lresp.status, http_err_str_r(&lresp));
+		}
+		lumen_http_resp_free(&lresp);
+		return -1;
+	}
+	if (json_object_object_get_ex(lresp.json, "records", &rarr) && json_object_is_type(rarr, json_type_array)) {
 		for (size_t i = 0; i < json_object_array_length(rarr); i++) {
 			struct json_object *it = json_object_array_get_idx(rarr, i);
 			const char *rid = jstr_r(it, "id");
@@ -171,11 +195,22 @@ static int dns_dnsla(bool is_del, const char *id, const char *ukey,
 	tls_ep(url, sizeof(url), "api.dns", "la", pq);
 	lumen_http_req_t lreq = { .method = "GET", .url = url, .userpwd = upwd };
 	lumen_http_resp_t lresp;
-	lumen_http_perform(&lreq, &lresp);
+	int lrc = lumen_http_perform(&lreq, &lresp);
 	char rec_id[64] = {0};
-	struct json_object *results = NULL;
-	if (lresp.json && json_object_object_get_ex(lresp.json, "data", &data) &&
-	    json_object_object_get_ex(data, "results", &results)) {
+	struct json_object *lcv = NULL, *results = NULL;
+	bool lok = lrc == 0 && lresp.ok && lresp.json &&
+	           json_object_object_get_ex(lresp.json, "code", &lcv) &&
+	           json_object_get_int(lcv) == 200;
+	if (!lok) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "DNS.LA list HTTP %ld: %.160s",
+			         lresp.status, http_err_str_r(&lresp));
+		lumen_http_resp_free(&lresp);
+		return -1;
+	}
+	if (json_object_object_get_ex(lresp.json, "data", &data) && data &&
+	    json_object_object_get_ex(data, "results", &results) &&
+	    json_object_is_type(results, json_type_array)) {
 		for (size_t i = 0; i < json_object_array_length(results); i++) {
 			struct json_object *it = json_object_array_get_idx(results, i);
 			const char *rid = jstr_r(it, "id");
@@ -256,11 +291,22 @@ static int dns_westcn(bool is_del, const char *id, const char *ukey,
 		auth_q, e_root, e_rr, rtype);
 	lumen_http_req_t lreq = { .method = "POST", .url = url, .headers = form_hdr, .header_count = 1, .body = body };
 	lumen_http_resp_t lresp;
-	lumen_http_perform(&lreq, &lresp);
+	int lrc = lumen_http_perform(&lreq, &lresp);
 	int64_t rec_id = 0;
-	struct json_object *dobj = NULL, *items = NULL;
-	if (lresp.json && json_object_object_get_ex(lresp.json, "data", &dobj) &&
-	    json_object_object_get_ex(dobj, "items", &items)) {
+	struct json_object *lrv = NULL, *dobj = NULL, *items = NULL;
+	bool lok = lrc == 0 && lresp.ok && lresp.json &&
+	           json_object_object_get_ex(lresp.json, "result", &lrv) &&
+	           json_object_get_int(lrv) == 200;
+	if (!lok) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "West.cn list HTTP %ld: %.160s",
+			         lresp.status, http_err_str_r(&lresp));
+		lumen_http_resp_free(&lresp);
+		return -1;
+	}
+	if (json_object_object_get_ex(lresp.json, "data", &dobj) && dobj &&
+	    json_object_object_get_ex(dobj, "items", &items) &&
+	    json_object_is_type(items, json_type_array)) {
 		for (size_t i = 0; i < json_object_array_length(items); i++) {
 			struct json_object *it = json_object_array_get_idx(items, i), *idv = NULL;
 			const char *ih = jstr_r(it, "item");
@@ -558,9 +604,16 @@ static int dns_dynv6(bool is_del, const char *id, const char *ukey,
 	tls_ep(url, sizeof(url), "dynv6", "com", rpq);
 	lumen_http_req_t lreq = { .method = "GET", .url = url, .headers = hdrs, .header_count = 2, .timeout_sec = 20 };
 	lumen_http_resp_t lresp;
-	lumen_http_perform(&lreq, &lresp);
+	int lrc = lumen_http_perform(&lreq, &lresp);
 	int64_t rid = 0;
-	if (lresp.json && json_object_is_type(lresp.json, json_type_array)) {
+	if (lrc != 0 || !lresp.ok || !lresp.json || !json_object_is_type(lresp.json, json_type_array)) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "Dynv6 list HTTP %ld: %.160s",
+			         lresp.status, http_err_str_r(&lresp));
+		lumen_http_resp_free(&lresp);
+		return -1;
+	}
+	{
 		for (size_t i = 0; i < json_object_array_length(lresp.json); i++) {
 			struct json_object *it = json_object_array_get_idx(lresp.json, i), *iv = NULL;
 			const char *inm = jstr_r(it, "name");
@@ -624,10 +677,18 @@ static int dns_namedotcom(bool is_del, const char *id, const char *ukey,
 
 	lumen_http_req_t lreq = { .method = "GET", .url = url, .userpwd = upwd };
 	lumen_http_resp_t lresp;
-	lumen_http_perform(&lreq, &lresp);
+	int lrc = lumen_http_perform(&lreq, &lresp);
 	int64_t rid = 0;
 	struct json_object *rarr = NULL;
-	if (lresp.json && json_object_object_get_ex(lresp.json, "records", &rarr)) {
+	if (lrc != 0 || !lresp.ok || !lresp.json) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "Name.com list HTTP %ld: %.160s",
+			         lresp.status, http_err_str_r(&lresp));
+		lumen_http_resp_free(&lresp);
+		return -1;
+	}
+	if (json_object_object_get_ex(lresp.json, "records", &rarr) &&
+	    json_object_is_type(rarr, json_type_array)) {
 		for (size_t i = 0; i < json_object_array_length(rarr); i++) {
 			struct json_object *it = json_object_array_get_idx(rarr, i), *iv = NULL;
 			const char *ih = jstr_r(it, "host");
@@ -691,11 +752,21 @@ static int dns_namesilo(bool is_del, const char *id, const char *ukey,
 
 	lumen_http_req_t lreq = { .method = "GET", .url = url };
 	lumen_http_resp_t lresp;
-	lumen_http_perform(&lreq, &lresp);
+	int lrc = lumen_http_perform(&lreq, &lresp);
 	char rrid[96] = {0};
-	struct json_object *rep = NULL, *rarr = NULL;
-	if (lresp.json && json_object_object_get_ex(lresp.json, "reply", &rep) &&
-	    json_object_object_get_ex(rep, "resource_record", &rarr) && json_object_is_type(rarr, json_type_array)) {
+	struct json_object *rep = NULL, *lcodev = NULL, *rarr = NULL;
+	bool lok = lrc == 0 && lresp.ok && lresp.json &&
+	           json_object_object_get_ex(lresp.json, "reply", &rep) && rep &&
+	           json_object_object_get_ex(rep, "code", &lcodev) &&
+	           json_object_get_int(lcodev) == 300;
+	if (!lok) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "NameSilo list HTTP %ld: %.160s",
+			         lresp.status, http_err_str_r(&lresp));
+		lumen_http_resp_free(&lresp);
+		return -1;
+	}
+	if (json_object_object_get_ex(rep, "resource_record", &rarr) && json_object_is_type(rarr, json_type_array)) {
 		for (size_t i = 0; i < json_object_array_length(rarr); i++) {
 			struct json_object *it = json_object_array_get_idx(rarr, i);
 			const char *ih = jstr_r(it, "host");
@@ -780,9 +851,18 @@ static int dns_porkbun(bool is_del, const char *id, const char *ukey,
 		.body = json_object_to_json_string_ext(auth, JSON_C_TO_STRING_PLAIN)
 	};
 	lumen_http_resp_t lresp;
-	lumen_http_perform(&lreq, &lresp);
+	int lrc = lumen_http_perform(&lreq, &lresp);
+	const char *lst = lresp.json ? jstr_r(lresp.json, "status") : NULL;
+	if (lrc != 0 || !lresp.ok || !lst || strcmp(lst, "SUCCESS") != 0) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "Porkbun list HTTP %ld: %.160s",
+			         lresp.status, http_err_str_r(&lresp));
+		lumen_http_resp_free(&lresp);
+		json_object_put(auth);
+		return -1;
+	}
 	struct json_object *rarr = NULL;
-	bool exists = lresp.json && json_object_object_get_ex(lresp.json, "records", &rarr) &&
+	bool exists = json_object_object_get_ex(lresp.json, "records", &rarr) &&
 	              json_object_is_type(rarr, json_type_array) && json_object_array_length(rarr) > 0;
 	lumen_http_resp_free(&lresp);
 
@@ -829,9 +909,17 @@ static int dns_spaceship(bool is_del, const char *id, const char *ukey,
 		tls_ep(url, sizeof(url), "spaceship", "dev", pq);
 		lumen_http_req_t lreq = { .method = "GET", .url = url, .headers = hdrs, .header_count = 3 };
 		lumen_http_resp_t lresp;
-		lumen_http_perform(&lreq, &lresp);
+		int lrc = lumen_http_perform(&lreq, &lresp);
+		if (lrc != 0 || !lresp.ok || !lresp.json) {
+			if (err && err_sz)
+				snprintf(err, err_sz, "Spaceship list HTTP %ld: %.160s",
+				         lresp.status, http_err_str_r(&lresp));
+			lumen_http_resp_free(&lresp);
+			return -1;
+		}
 		struct json_object *items = NULL, *darr = json_object_new_array();
-		if (lresp.json && json_object_object_get_ex(lresp.json, "items", &items)) {
+		if (json_object_object_get_ex(lresp.json, "items", &items) &&
+		    json_object_is_type(items, json_type_array)) {
 			for (size_t i = 0; i < json_object_array_length(items); i++) {
 				struct json_object *it = json_object_array_get_idx(items, i);
 				const char *inm = jstr_r(it, "name");
@@ -906,9 +994,17 @@ static int dns_vercel(bool is_del, const char *id, const char *ukey, const char 
 	tls_ep(url, sizeof(url), "api.vercel", "com", pq);
 	lumen_http_req_t lreq = { .method = "GET", .url = url, .headers = hdrs, .header_count = 2 };
 	lumen_http_resp_t lresp;
-	lumen_http_perform(&lreq, &lresp);
+	int lrc = lumen_http_perform(&lreq, &lresp);
 	struct json_object *rarr = NULL;
-	if (lresp.json && json_object_object_get_ex(lresp.json, "records", &rarr)) {
+	if (lrc != 0 || !lresp.ok || !lresp.json) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "Vercel list HTTP %ld: %.160s",
+			         lresp.status, http_err_str_r(&lresp));
+		lumen_http_resp_free(&lresp);
+		return -1;
+	}
+	if (json_object_object_get_ex(lresp.json, "records", &rarr) &&
+	    json_object_is_type(rarr, json_type_array)) {
 		for (size_t i = 0; i < json_object_array_length(rarr); i++) {
 			struct json_object *it = json_object_array_get_idx(rarr, i);
 			const char *rid = jstr_r(it, "id");

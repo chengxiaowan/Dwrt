@@ -12,7 +12,8 @@
 					"get_mgmt_leases"
 				],
 				"luci.zmesh": [
-					"get_dashboard"
+					"get_dashboard",
+					"get_topology_store"
 				]
 			}
 		},
@@ -28,6 +29,9 @@
 					"save_onu",
 					"delete_onu",
 					"olt_action"
+				],
+				"luci.zmesh": [
+					"save_topology_store"
 				]
 			}
 		}

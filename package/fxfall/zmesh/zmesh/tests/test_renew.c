@@ -2,6 +2,7 @@
 /*
  * test_renew.c - unicast AP-Autoconfig Renews to nodes that have not fetched
  * the current Wi-Fi profile: when they go out, to whom, and when they end.
+ * And the local APs a node hears of.
  */
 #define ZMESHD_NO_MAIN 1
 #include "../src/daemon/zmeshd_main.c"
@@ -502,6 +503,98 @@ static void test_role_auto(void)
 	printf("[PASS] role=auto: no Renew\n");
 }
 
+/* More local APs than the topology response holds: those of the main Wi-Fi first */
+static void test_topo_aps(void)
+{
+	static const char *const ssid[7] = { "Guest", "Guest", "IoT", "Office", "Office", "Main", "Main-5G" };
+	struct zmeshd_state *st = zmeshd_state_alloc();
+	unsigned int i;
+
+	assert(st);
+	(void)snprintf(st->intent.ssid, sizeof(st->intent.ssid), "Main");
+	(void)snprintf(st->intent.ssid_5g, sizeof(st->intent.ssid_5g), "Main-5G");
+	st->intent.split_band = true;
+	for (i = 0U; i < 7U; ++i) {
+		struct zmesh_radio_ir *r = &st->local_hapd.radios[i];
+
+		r->present = true;
+		r->band = (uint8_t)((i + 1U) % 2U);
+		r->bssid[5] = (uint8_t)i;
+		(void)snprintf(r->ssid, sizeof(r->ssid), "%s", ssid[i]);
+	}
+	assert(topo_local_radios(st) == ZMESH_MAX_RADIOS);
+	assert(st->topo_radios[0].bssid[5] == 5U && st->topo_radios[1].bssid[5] == 6U &&
+	       st->topo_radios[2].bssid[5] == 0U);
+	zmeshd_state_free(st);
+	printf("[PASS] main APs first in the topology response\n");
+}
+
+/* upsert_node_idx preserves VHT/HT/EHT prefixes against bandwidth-only 0x8F merges,
+ * never clobbers resolved htmode with "auto", and allows explicit EHT<->HE switches. */
+static void test_htmode_merge(void)
+{
+	struct zmeshd_state *st = new_state();
+	struct zmesh_node_ir in;
+	int idx;
+
+	memset(&in, 0, sizeof(in));
+	mk_mac(in.al_mac, 0x88U);
+	(void)snprintf(in.proto_id, sizeof(in.proto_id), "easymesh");
+	in.online = true;
+	in.radio_count = 2U;
+	in.radios[0].present = true;
+	in.radios[0].band = 1U;
+	in.radios[0].band_src = 4U;
+	in.radios[0].channel = 36U;
+	in.radios[0].bw_mhz = 80U;
+	(void)snprintf(in.radios[0].htmode, sizeof(in.radios[0].htmode), "VHT80");
+	in.radios[0].htmode_src = 0U; /* unset src on VHT must still be treated as explicit */
+	in.radios[1].present = true;
+	in.radios[1].band = 0U;
+	in.radios[1].band_src = 4U;
+	in.radios[1].channel = 6U;
+	in.radios[1].bw_mhz = 40U;
+	(void)snprintf(in.radios[1].htmode, sizeof(in.radios[1].htmode), "HT40");
+	in.radios[1].htmode_src = 0U;
+	idx = upsert_node_idx(st, &in, NULL);
+	assert(idx >= 0);
+
+	/* Bandwidth-only 0x8F (htmode_src=1, HE160 / HE20) must preserve VHT / HT prefixes */
+	in.radios[0].bw_mhz = 160U;
+	(void)snprintf(in.radios[0].htmode, sizeof(in.radios[0].htmode), "HE160");
+	in.radios[0].htmode_src = 1U;
+	in.radios[1].bw_mhz = 20U;
+	(void)snprintf(in.radios[1].htmode, sizeof(in.radios[1].htmode), "HE20");
+	in.radios[1].htmode_src = 1U;
+	assert(upsert_node_idx(st, &in, NULL) == idx);
+	assert(strcmp(st->nodes[idx].radios[0].htmode, "VHT160") == 0);
+	assert(strcmp(st->nodes[idx].radios[1].htmode, "HT20") == 0);
+
+	/* Explicit EHT160 -> "auto" must not overwrite -> explicit HE160 transitions while keeping eht_capable */
+	in.radios[0].bw_mhz = 160U;
+	(void)snprintf(in.radios[0].htmode, sizeof(in.radios[0].htmode), "EHT160");
+	in.radios[0].htmode_src = 2U;
+	in.radios[0].eht_capable = true;
+	assert(upsert_node_idx(st, &in, NULL) == idx);
+	assert(strcmp(st->nodes[idx].radios[0].htmode, "EHT160") == 0);
+	assert(st->nodes[idx].radios[0].eht_capable);
+
+	(void)snprintf(in.radios[0].htmode, sizeof(in.radios[0].htmode), "auto");
+	in.radios[0].htmode_src = 1U;
+	assert(upsert_node_idx(st, &in, NULL) == idx);
+	assert(strcmp(st->nodes[idx].radios[0].htmode, "EHT160") == 0);
+
+	(void)snprintf(in.radios[0].htmode, sizeof(in.radios[0].htmode), "HE160");
+	in.radios[0].htmode_src = 2U;
+	in.radios[0].eht_capable = false;
+	assert(upsert_node_idx(st, &in, NULL) == idx);
+	assert(strcmp(st->nodes[idx].radios[0].htmode, "HE160") == 0);
+	assert(st->nodes[idx].radios[0].eht_capable);
+
+	state_done(st);
+	printf("[PASS] htmode merge: VHT/HT/EHT preservation, auto guard, EHT<->HE transition\n");
+}
+
 int main(void)
 {
 	(void)snprintf(g_dir, sizeof(g_dir), "/tmp/zmesh-renew.%d", (int)getpid());
@@ -515,6 +608,8 @@ int main(void)
 	test_not_asked();
 	test_profile_unset();
 	test_role_auto();
+	test_topo_aps();
+	test_htmode_merge();
 	(void)unlink(g_conf);
 	(void)rmdir(g_dir);
 	printf("test_renew: all passed\n");

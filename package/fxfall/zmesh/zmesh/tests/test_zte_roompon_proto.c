@@ -385,6 +385,15 @@ static void t_mf_check(void)
 	OK("SET_FU_RADIO_INFO", "RadioType", "2.4G", "Standard", "11be", "FrequencyWidth", "40M");
 	BAD("SET_FU_RADIO_INFO", "RadioType", "2.4G", "FrequencyWidth", "80M");
 	BAD("SET_FU_RADIO_INFO", "RadioType", "2.4G", "FrequencyWidth", "160M");
+	/* channel against width, as the slave checks them */
+	OK("SET_FU_RADIO_INFO", "RadioType", "5G", "Channel", "149", "FrequencyWidth", "80M");
+	OK("SET_FU_RADIO_INFO", "RadioType", "5G", "Channel", "149");
+	OK("SET_FU_RADIO_INFO", "RadioType", "5G", "Channel", "165", "FrequencyWidth", "20M");
+	OK("SET_FU_RADIO_INFO", "RadioType", "5G", "Channel", "0", "FrequencyWidth", "160M");
+	BAD("SET_FU_RADIO_INFO", "RadioType", "5G", "Channel", "149", "FrequencyWidth", "160M");
+	BAD("SET_FU_RADIO_INFO", "RadioType", "5G", "Channel", "149",
+	    "FrequencyWidth", "Auto20M40M80M160M");
+	BAD("SET_FU_RADIO_INFO", "RadioType", "5G", "Channel", "165", "FrequencyWidth", "40M");
 	OK("SET_FU_WIFI_TIMER", "StartTime", "8:00", "EndTime", "24:00", "Enable", "1",
 	   "ControlCycle", "Day");
 	BAD("SET_FU_WIFI_TIMER", "StartTime", "25:00", "EndTime", "8:00", "Enable", "1");
@@ -401,6 +410,37 @@ static void t_mf_check(void)
 #undef BAD
 }
 
+static void t_radio_values(void)
+{
+	int gen;
+	unsigned int mhz;
+
+	CHECK(!strcmp(rp_width_mf("80M"), "Auto20M40M80M"));
+	CHECK(!strcmp(rp_width_mf("160M"), "Auto20M40M80M160M"));
+	CHECK(!strcmp(rp_width_mf("Auto20M40M"), "Auto20M40M"));
+	CHECK(!strcmp(rp_width_zscp("Auto20M40M80M"), "80M"));
+	CHECK(!strcmp(rp_width_zscp("Auto20M40M80M160M"), "160M"));
+	CHECK(!strcmp(rp_width_zscp("Auto20M40M"), "Auto20M40M"));
+	CHECK(!rp_width_mf(NULL) && !rp_width_zscp(NULL));
+	CHECK(rp_width_mhz("Auto20M40M") == 40 && rp_width_mhz("Auto20M40M80M") == 80 &&
+	      rp_width_mhz("160M") == 160 && rp_width_mhz(NULL) == 0 && rp_width_mhz("x") == 0);
+	CHECK(rp_std_gen("11ax") == 2 && rp_std_gen("a/n/ac/ax") == 2 &&
+	      rp_std_gen("11be") == 3 && rp_std_gen("11ac") == 1 &&
+	      rp_std_gen("11bgn") == 0 && rp_std_gen("b/g") == -1 && rp_std_gen(NULL) == -1);
+	CHECK(!rp_htmode_parse("HE80", &gen, &mhz) && gen == 2 && mhz == 80);
+	CHECK(!rp_htmode_parse("EHT160", &gen, &mhz) && gen == 3 && mhz == 160);
+	CHECK(!rp_htmode_parse("40", &gen, &mhz) && gen == -1 && mhz == 40);
+	/* EHT320 was taken for 20 MHz */
+	CHECK(rp_htmode_parse("EHT320", &gen, &mhz) && rp_htmode_parse("HE33", &gen, &mhz) &&
+	      rp_htmode_parse("XX80", &gen, &mhz) && rp_htmode_parse("HE", &gen, &mhz) &&
+	      rp_htmode_parse("", &gen, &mhz) && rp_htmode_parse("HE80x", &gen, &mhz));
+	CHECK(rp_sta_band("5G", "SSID1", "wlan0") == 1 && rp_sta_band("2.4G", NULL, NULL) == 0);
+	CHECK(rp_sta_band(NULL, "SSID4", NULL) == 0 && rp_sta_band(NULL, "SSID5", NULL) == 1 &&
+	      rp_sta_band("", NULL, "SSID8") == 1 && rp_sta_band(NULL, "SSID9", NULL) == -1);
+	CHECK(rp_sta_band(NULL, NULL, "wlan3") == 0 && rp_sta_band(NULL, NULL, "wlan4") == 1 &&
+	      rp_sta_band(NULL, NULL, "eth1") == -1 && rp_sta_band(NULL, NULL, NULL) == -1);
+}
+
 static void t_perf(void)
 {
 	static const uint8_t b[] = { 1, 2, 3, 4, 5, 6, 0, 0, 0, 19, 0x0a, 0x01, 0x41 };
@@ -412,6 +452,60 @@ static void t_perf(void)
 	CHECK(field == 19 && mlen == 3 && msg == b + 10);
 	CHECK(rp_perf_parse(b, 9, &field, &msg, &mlen) == -1);
 	CHECK(rp_perf_parse(b, 10, &field, &msg, &mlen) == 0 && mlen == 0);
+}
+
+static int b64_is(const char *in, const char *want)
+{
+	size_t n = 99;
+	char *t = rp_b64_decode(in, strlen(in), 64, &n);
+	int ok = want ? t && n == strlen(want) && !strcmp(t, want) : !t;
+
+	free(t);
+	return ok;
+}
+
+static void t_base64(void)
+{
+	/* RFC 4648 section 10 */
+	static const char *const vec[][2] = {
+		{ "", "" }, { "f", "Zg==" }, { "fo", "Zm8=" }, { "foo", "Zm9v" },
+		{ "foob", "Zm9vYg==" }, { "fooba", "Zm9vYmE=" }, { "foobar", "Zm9vYmFy" },
+	};
+	uint8_t bin[255];
+	char *e, *d;
+	size_t i, n;
+
+	for (i = 0; i < sizeof(vec) / sizeof(vec[0]); i++) {
+		e = rp_b64_encode(vec[i][0], strlen(vec[i][0]));
+		CHECK(e && !strcmp(e, vec[i][1]));
+		free(e);
+		CHECK(b64_is(vec[i][1], vec[i][0]));
+	}
+	/* every byte but NUL, + and / included */
+	for (i = 0; i < sizeof(bin); i++)
+		bin[i] = (uint8_t)(255 - i);
+	e = rp_b64_encode(bin, sizeof(bin));
+	CHECK(e && strchr(e, '+') && strchr(e, '/'));
+	/* the limit is the text length: exactly max_out fits, one more does not */
+	d = e ? rp_b64_decode(e, strlen(e), sizeof(bin), &n) : NULL;
+	CHECK(d && n == sizeof(bin) && !memcmp(d, bin, sizeof(bin)) && !d[n]);
+	free(d);
+	CHECK(e && !rp_b64_decode(e, strlen(e), sizeof(bin) - 1, &n));
+	free(e);
+	/* line breaks */
+	CHECK(b64_is("Zm9v\r\nYmFy\n", "foobar") && b64_is(" Zg = =", "f"));
+	/* foreign characters, also the URL alphabet and bytes over 127 */
+	CHECK(b64_is("Zm9*", NULL) && b64_is("Zm9_", NULL) && b64_is("Zm9-", NULL) &&
+	      b64_is("Zm9\xff", NULL) && b64_is("Zm9\t", NULL));
+	/* padding: missing, too much, in the middle */
+	CHECK(b64_is("Zg", NULL) && b64_is("Zg=", NULL) && b64_is("Z", NULL) &&
+	      b64_is("Z===", NULL) && b64_is("Zm9v=", NULL) && b64_is("Zm9v====", NULL) &&
+	      b64_is("====", NULL) && b64_is("Zg==Zg==", NULL) && b64_is("Zm=v", NULL));
+	/* a NUL in the input, in the text ("a\0b") and at its end ("a\0") */
+	CHECK(!rp_b64_decode("Zm9v\0Zm9", 8, 64, &n));
+	CHECK(b64_is("YQBi", NULL) && b64_is("YQA=", NULL));
+	/* refused by its length: nothing of it is read */
+	CHECK(!rp_b64_decode("A", (size_t)1 << 30, 16384, &n));
 }
 
 int main(void)
@@ -430,7 +524,9 @@ int main(void)
 	t_zscp_ssid_check();
 	t_zscp_radio_check();
 	t_mf_check();
+	t_radio_values();
 	t_perf();
+	t_base64();
 	if (fails) {
 		fprintf(stderr, "%d failure(s)\n", fails);
 		return 1;

@@ -2,7 +2,7 @@
 
 - **适用机型**：ZTE ZXHN F7015UV3b（中国联通，HW V3.0，`vid=80`，无 Wi-Fi 万兆光猫，原厂固件 `V3.0.0P1N20`）— **测试 / 未实机验证**
 - **Target Profile**：`zte_f7015uv3b`
-- **硬件规格**：`ZX279133`（`133s` 硬件安全启动，双核 Cortex-A53）、`512 MiB` DDR（纯有线光猫，无需预留 `32 MiB` Wi-Fi WOE）、`256 MiB` SPI-NAND（128 KiB 擦除块）、10G XG-PON / GPON / XGS-PON / 1G-EPON / 10G-EPON 多模自适应光口（本样本为 `GN28L97`，光管理总线 `I2C1` `gpio0.9`/`0.10`）+ 1× 2.5G（`RTL8221B` / `RTL8226B` @ MDIO0 PHY1）+ 3× 1G + 双 USB（原厂 POTS 语音口暂未适配）
+- **硬件规格**：`ZX279133`（`133s` 硬件安全启动，双核 Cortex-A53）、`512 MiB` DDR（纯有线光猫，无需预留 `32 MiB` Wi-Fi WOE）、`256 MiB` SPI-NAND（128 KiB 擦除块）、单模 10G 光口（1577 nm / 1270 nm，支持 XG-PON / 10G-EPON 非对称；若为 `GN28L96`/`GN28L98` 对称光器件亦支持 XGS-PON / 10G-EPON 对称，**单模块硬件不支持 GPON / 1G-EPON**；本样本为 `GN28L97`，光管理总线 `I2C1` `gpio0.9`/`0.10`）+ 1× 2.5G（`RTL8221B` / `RTL8226B` @ MDIO0 PHY1）+ 3× 1G + 双 USB（原厂 POTS 语音口暂未适配）
 - **引导方案**：**开启 `133s` SecBoot 的 `nand-ubi` 方案**（`16 MiB kernel @ 0x01700000` 裸 FIT `config-1` + `216 MiB ubi @ 0x02700000` 动态共享 UBI），利用原厂明文 U-Boot 环境变量区切换 `mtdparts` 与 `bootcmd` 绕过 `zxboot` 容器验签
 
 ---

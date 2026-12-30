@@ -4,15 +4,61 @@
 'require poll';
 'require ui';
 'require zte-fttr.api as api';
+'require zte-fttr.floorplan as fpview';
 
 return view.extend({
 	busy: false,
 	refreshSeq: 0,
 	selectedSn: '',
+	_floorplan: null,
+	_fpDragging: false,
 
 	load: function() {
 		api.ensureCss();
-		return api.getDashboard();
+		var self = this;
+		self._floorplan = null;
+		return Promise.all([
+			api.getDashboard(),
+			(typeof L !== 'undefined' && typeof L.require === 'function')
+				? L.require('zmesh.floorplan').then(function(mod) {
+					self._floorplan = mod || null;
+					if (mod && typeof mod.hydrateStore === 'function') {
+						return L.require('zmesh.api').then(function(zapi) {
+							if (zapi && typeof zapi.ensureTopoStore === 'function')
+								return zapi.ensureTopoStore();
+						}).catch(function() {});
+					}
+				}).catch(function() {
+					self._floorplan = null;
+				})
+				: Promise.resolve()
+		]).then(function(res) {
+			return res[0];
+		});
+	},
+
+	/* Floor-plan card shares the zmesh plan and position store; hidden when zmesh is absent */
+	floorplanCard: function(data, container) {
+		var self = this;
+		if (!this._floorplan)
+			return '';
+		try {
+			return fpview.renderCard({
+				floorplan: this._floorplan,
+				data: data,
+				openOnu: function(onu) {
+					if (!onu)
+						return;
+					self.selectedSn = onu.sn;
+					self.openOnuModal(onu, container);
+				},
+				onDragChange: function(active) {
+					self._fpDragging = !!active;
+				}
+			}) || '';
+		} catch (e) {
+			return '';
+		}
 	},
 
 	openOnuModal: function(onu, container) {
@@ -64,9 +110,9 @@ return view.extend({
 						'class': 'btn zfttr-btn zfttr-btn-danger',
 						'click': function() {
 							api.confirmModal(
-								'重测距 / 重启从光猫',
-								'确认对从光猫 [' + (onu.display_name || onu.alias || onu.sn) + '] 执行重测距/重启？该房间网络将短暂中断。',
-								'重测距/重启',
+								'重新注册从光猫（重测距）',
+								'确认对从光猫 [' + (onu.display_name || onu.alias || onu.sn) + '] 重新注册并测距？从光猫不会重启，该房间网络将短暂中断。',
+								'重新注册',
 								function() {
 									self.busy = true;
 									return api.oltAction({ cmd: 'reboot_onu', onu_id: onu.onu_id }).then(function(res) {
@@ -83,7 +129,7 @@ return view.extend({
 								}
 							);
 						}
-					}, '重测距/重启从光猫') : '',
+					}, '重新注册（重测距）') : '',
 					E('button', {
 						'type': 'button',
 						'class': 'btn zfttr-btn zfttr-btn-primary',
@@ -140,7 +186,7 @@ return view.extend({
 				E('td', {}, E('strong', {}, [ o.display_name || o.alias || o.sn ])),
 				E('td', { 'style': 'font-family:var(--zfttr-mono);' }, [ o.sn || '' ]),
 				E('td', {}, [ o.model || '-' ]),
-				E('td', {}, api.pill(tone, o.state)),
+				E('td', {}, api.pill(tone, (!o.blocked && o.state === 'OFFLINE') ? api.offlineText(o.offline_reason) : o.state)),
 				E('td', {}, o.online ? (o.distance_m.toFixed(1) + ' m') : '-'),
 				E('td', {}, [ E('span', {}, api.fmtDbm(o.onu_rx_dbm)), api.opticalFixMark(o) ]),
 				E('td', {}, api.fmtDbm(o.olt_rx_dbm)),
@@ -238,6 +284,7 @@ return view.extend({
 					])
 				])
 			]),
+			self.floorplanCard(data, container),
 			E('div', { 'class': 'zfttr-card' }, [
 				E('div', { 'class': 'zfttr-head' }, [
 					E('h3', { 'class': 'zfttr-title' }, '端到端光纤分光节点拓扑图（' + (up.mode || 'GPON').toUpperCase() + ' 上行 + FTTR 下行）'),
@@ -269,7 +316,7 @@ return view.extend({
 	},
 
 	refresh: function(container) {
-		if (this.busy)
+		if (this.busy || this._fpDragging)
 			return Promise.resolve();
 		var seq = ++this.refreshSeq;
 		var self = this;

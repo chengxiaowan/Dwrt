@@ -139,6 +139,8 @@
 			function = LED_FUNCTION_WLAN;
 			color = <LED_COLOR_ID_GREEN>;
 			gpios = <&gpio4 1 GPIO_ACTIVE_LOW>;
+			/* solid while the radio is up (verified on hardware) */
+			linux,default-trigger = "phy0radio";
 			default-state = "off";
 		};
 
@@ -158,13 +160,26 @@
 			default-state = "off";
 		};
 
-		/* Candidate: from OEM leds_2 (vid=2), physical lightpipe alignment pending visual verification */
+		/*
+		 * One LED per socket (verified on hardware): USB1 port (USB 3.0,
+		 * SuperSpeed on the &usb3 controller) drives gpio2.3, USB2 port
+		 * (USB 2.0 High-Speed on the &usb2 controller) drives gpio1.5.
+		 */
 		led-usb1 {
-			function = LED_FUNCTION_USB;
+			function = "usb1";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio2 3 GPIO_ACTIVE_LOW>;
+			linux,default-trigger = "usbport";
+			trigger-sources = <&usb3_port1>;
+			default-state = "off";
+		};
+
+		led-usb2 {
+			function = "usb2";
 			color = <LED_COLOR_ID_GREEN>;
 			gpios = <&gpio1 5 GPIO_ACTIVE_LOW>;
 			linux,default-trigger = "usbport";
-			trigger-sources = <&usb2_port1>, <&usb3_port1>;
+			trigger-sources = <&usb2_port1>;
 			default-state = "off";
 		};
 	};
@@ -221,6 +236,22 @@
 /* Release p0-9 (gpio0.10 = led-power) from pwm_pins, keeping p0-13 for CPU PWM. */
 &pwm_pins {
 	pins = "p0-13";
+};
+
+/*
+ * Release p4-3 (pin 59 = gpio3.15 = led-pon) from pcie0_pins and p4-5
+ * (pin 61 = gpio4.1 = led-wlan, hw-verified in #625) from pcie1_pins.
+ * pinctrl-zx279133 enforces .strict = true with gpiochip_generic_request,
+ * so claiming p4-3/p4-5 on &pcie0 causes leds-gpio to abort with -EINVAL
+ * on led-pon / led-wlan (or blocks &pcie0 if leds-gpio probes first).
+ * Keep only p4-2 (bit 4) and p4-4 (bit 6) muxed to PCIe (0x10e20010 = 0xa5).
+ */
+&pcie0_pins {
+	pins = "p4-2";
+};
+
+&pcie1_pins {
+	pins = "p4-4";
 };
 
 /*
@@ -374,6 +405,9 @@
 };
 
 &pcie0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pcie0_pins &pcie1_pins>;
+	max-link-speed = <1>;
 	status = "okay";
 };
 
@@ -382,6 +416,8 @@
 };
 
 &pcie1 {
+	max-link-speed = <1>;
+	zte,pcie-retrain;
 	status = "okay";
 };
 

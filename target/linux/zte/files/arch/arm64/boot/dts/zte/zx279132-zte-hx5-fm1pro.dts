@@ -39,7 +39,7 @@
  *  - Optical:  Multi-protocol (XG-PON / GPON / XGS-PON / 1G-EPON / 10G-EPON) &
  *              multi-BOSA adaptive optical interface on hardware &i2c0 (p0-7/p0-8;
  *              &i2c1 on p0-9/p0-10 is permanently locked for A53 Vcore Buck PWM),
- *              txp-gpios = gpio2.2 (active-low), opsd-gpios = gpio2.1 (active-high),
+ *              txp-gpios = gpio2.2 (active-low), opsd-gpios = gpio2.1 (active-low),
  *              pon_ben = p2-3
  *  - USB:      Dual non-coherent USB 3.0 xHCI (&usb2 @ 0x15008000 + &usb3 @ 0x15010000)
  *  - Front UI: 12x active-low GPIO LEDs + 3x active-low GPIO keys (reset/wps/wlan)
@@ -277,8 +277,12 @@
 
 &pon_port {
 	txp-gpios = <&gpio2 2 GPIO_ACTIVE_LOW>;
-	/* HX5-FM1Pro uses active-high OPSD (matches extracted firmware DTS). */
-	opsd-gpios = <&gpio2 1 GPIO_ACTIVE_HIGH>;
+	/*
+	 * Raw gpio2.1 is the BOSA RX_LOS line (0 = signal detected, 1 = LOS).
+	 * The OEM DT carries flag 0 (ACTIVE_HIGH) because its driver reads the
+	 * raw level; use ACTIVE_LOW so bosa_opsd=1 means signal present.
+	 */
+	opsd-gpios = <&gpio2 1 GPIO_ACTIVE_LOW>;
 	/*
 	 * PON APD / PON_POWER_ON = gpio 3 (gpio0.3). The OEM 4.19 kernel's
 	 * per-vid table sets init=1 on it, but ZWRT does not run that table;
@@ -392,7 +396,28 @@
  * on this board (14c3:7906 Gen1 + 14c3:790a Gen1); pcie2 stays disabled.
  */
 &msi0 { status = "okay"; };
-&pcie0 { status = "okay"; };
+&pcie0 {
+	status = "okay";
+
+	pcie@0,0 {
+		device_type = "pci";
+		reg = <0x0000 0 0 0 0>;
+		#address-cells = <3>;
+		#size-cells = <2>;
+		ranges;
+
+		wifi@0,0 {
+			compatible = "mediatek,mt76";
+			reg = <0x0000 0 0 0 0>;
+			/*
+			 * MT7916 primary endpoint (0000:01:00.0, 14c3:7906);
+			 * staged in preinit by 86_zte_wlan_caldata from JFFS2
+			 * "wlan" partition. Falls back to eFuse/default if missing.
+			 */
+			mediatek,eeprom-file = "mediatek/mt7916_eeprom.bin";
+		};
+	};
+};
 &msi1 { status = "okay"; };
 &pcie1 { status = "okay"; };
 

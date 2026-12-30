@@ -55,7 +55,37 @@ zwrt-ppu-selftest --toggle-test   # Lossless runtime NPU-SQM (zfp-sqm) hook arm/
 
 ---
 
-## 3. One-Command Issue Collector & Privacy Redaction Rules
+## 3. LuCI / rpcd Runtime Failure: `RPCError ... luci/getFeatures ... -32000: Object not found`
+
+An `RPC call to luci/getFeatures failed with error -32000: Object not found` error on the LuCI page usually means the backend `rpcd` did not register the `luci` object with `ubus`, or `rpcd` exited and fell into a procd crash loop; it is not caused by a broken LuCI frontend or theme. Check in this order:
+
+```bash
+ps w | grep '[r]pcd'                 # expect one procd-managed /sbin/rpcd instance
+ubus list | grep '^luci'             # expect luci, luci-rpc and installed plugin objects
+logread | grep -E 'procd.*rpcd|rpcd' | tail -n 50
+ubus call luci getFeatures           # should return the features JSON
+```
+
+If multiple `/sbin/rpcd` processes are present, remove manually started instances and restart the procd-managed service:
+
+```bash
+/etc/init.d/rpcd stop
+killall rpcd 2>/dev/null             # clean up leftover manual instances
+/etc/init.d/rpcd start
+sleep 1
+ps w | grep '[r]pcd'
+ubus call luci getFeatures
+```
+
+Notes:
+
+- `rpcd` only accepts `-s <socket>` and `-t <timeout>`. Do not start it with `/sbin/rpcd -f -l 7` for debugging: that does not enable a foreground debug mode and starts an extra `rpcd` beside the procd-managed instance.
+- When multiple `rpcd` processes register the same ubus object name, the log shows `Unable to register ubus object luci: Invalid argument` (`ubusd` rejects duplicate object paths with `UBUS_STATUS_INVALID_ARGUMENT`). This is a consequence of duplicate instances, not corruption of `/usr/share/rpcd/ucode/luci` or `rpcd-mod-luci`.
+- If `Instance rpcd::instance1 ... in a crash loop` persists after returning to a single instance, keep the full `logread -e rpcd` output and open an Issue.
+
+---
+
+## 4. One-Command Issue Collector & Privacy Redaction Rules
 
 When filing an Issue, state your **device model, firmware revision, network topology (e.g., XG-PON PPPoE routing vs. L2 bridge, whether SQM / Prism / Wi-Fi are enabled), and exact reproduction steps**, and attach the output of:
 
@@ -78,3 +108,13 @@ dmesg | grep -Ei 'zx27913|npu|ppu|pon|woe|fnoffload|fttr|warn|bug|oops|panic' | 
 
 > [!CAUTION]
 > **Mandatory Privacy Redaction**: Before posting publicly, mask your **ONU Serial Number (SN), LOID / Password, PPPoE credentials, public IPv4/IPv6 addresses, and the last 3 octets of device MAC addresses**. `zte-onu-diag snapshot` prints raw on-device text (**no automatic redaction**). **Never upload unredacted `parameter tags` partitions or raw full-flash programmer dumps to public GitHub Issues.**
+
+---
+
+## 5. Checking SQM autorate across WAN changes
+
+Upgrade the driver and `sqm-npu-autorate` together. On a test network, give the two WANs different initial byte counts. Record the primary, failover and failback phases first at idle, then with the same offered load and shaping limits on both links. Run the full self-test separately because it can reload SQM.
+
+1. Check the active ports and shapers with `zte-wan-ports --status` and `sqm-npu-ctl status`. When upstream port shapers exist, only shaped WANs contribute to upstream telemetry. Changing the default route alone may leave the counter set unchanged. Cover both PON dial-up and Ethernet WAN routing.
+2. Record timestamps and `/var/run/sqm-npu-autorate.state` once per second for several complete samples in each phase. Autorate discards the interval across a change in counter sources. Allow the 100 ms telemetry cache to expire and inspect subsequent samples. Compare `ach_kbps` (combined throughput) with the offered load. Backlog on an unshaped backup should not reduce the applied limits `ul_kbps` and `dl_kbps`.
+3. Changing the upstream counter set or rebinding a USB adapter that contributes bytes resets the RTT baselines. A LAN-only counter change preserves them. With one-way shaping, both queue depths remain visible but only the shaped direction's backlog affects rate decisions. Older drivers do not identify the source ports and cannot provide full switch protection.

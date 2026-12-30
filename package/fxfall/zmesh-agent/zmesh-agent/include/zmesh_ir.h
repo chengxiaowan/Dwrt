@@ -25,7 +25,7 @@ extern "C" {
 #define ZMESH_SUBBAND_5GH       0x04U  /* 5 GHz High UNII-2C/3 ch 100..177 */
 #define ZMESH_SUBBAND_6G        0x08U  /* 6 GHz UNII-5..8 ch 1..233 */
 
-#define ZMESH_MAX_AGENT_STAS    32U
+#define ZMESH_MAX_AGENT_STAS    64U	/* as many as zmeshd keeps per node */
 
 typedef enum {
 	ZMESH_ROLE_CONTROLLER   = 0,
@@ -37,7 +37,8 @@ typedef enum {
 	ZMESH_LINK_WIRED        = 0,
 	ZMESH_LINK_WIFI_4ADDR   = 1,
 	ZMESH_LINK_WIFI_MTK_IE  = 2,
-	ZMESH_LINK_L2TUN        = 3
+	ZMESH_LINK_L2TUN        = 3,
+	ZMESH_LINK_80211S       = 4
 } zmesh_backhaul_tier_t;
 
 typedef enum {
@@ -59,6 +60,22 @@ typedef enum {
 	ZMESH_IR_EV_STA_ROAM,
 	ZMESH_IR_EV_OEM_TELEMETRY
 } zmesh_ir_event_kind_t;
+
+/* Node capability bitmask (platform-agnostic, synchronized with controller zmesh_ir.h) */
+#define ZMESH_CAP_LED            (1U << 0)
+#define ZMESH_CAP_REBOOT         (1U << 1)
+#define ZMESH_CAP_RADIO_OVERRIDE (1U << 2)
+#define ZMESH_CAP_UPGRADE        (1U << 3)
+#define ZMESH_CAP_STEER          (1U << 4)
+#define ZMESH_CAP_KICK           (1U << 5)
+#define ZMESH_CAP_PORTS          (1U << 6)
+#define ZMESH_CAP_LOCATE         (1U << 7)
+#define ZMESH_CAP_11R_FT         (1U << 8)
+#define ZMESH_CAP_8021Q_VAP      (1U << 9)
+#define ZMESH_CAP_PORT_VLAN      (1U << 10)
+#define ZMESH_CAP_QOS_RATELIMIT  (1U << 11)
+#define ZMESH_CAP_WIDS_SCAN      (1U << 12)
+#define ZMESH_CAP_POE_PSE        (1U << 13)
 
 #define ZMESH_MAX_PORTS          12U
 #define ZMESH_MAX_NR_ENTRIES     12U
@@ -90,6 +107,57 @@ struct zmesh_port_ir {
 	char     duplex[8];      /* "full", "half", "" */
 };
 
+/* Which live values of a radio were measured (zmesh_radio_ir.valid) */
+#define ZMESH_RV_CHANNEL         (1U << 0)
+#define ZMESH_RV_BW              (1U << 1)	/* bw_mhz and gen */
+#define ZMESH_RV_TXPOWER         (1U << 2)
+#define ZMESH_RV_UTIL            (1U << 3)
+#define ZMESH_RV_STA             (1U << 4)
+#define ZMESH_RV_STATE           (1U << 5)	/* up, disabled and starting */
+
+#define ZMESH_RCFG_OK            0U
+#define ZMESH_RCFG_ERR_CHANNEL   1U	/* channel not possible on this radio */
+#define ZMESH_RCFG_ERR_MODE      2U	/* mode or width not possible on it */
+#define ZMESH_RCFG_ERR_BACKHAUL  3U	/* the radio carries the wireless backhaul */
+#define ZMESH_RCFG_ERR_WRITE     4U	/* the configuration could not be written */
+#define ZMESH_RCFG_ERR_NORADIO   5U	/* no such radio */
+#define ZMESH_RCFG_WAIT          6U	/* not applied yet: what the radio can do is not known */
+
+/* PHY generation as in "HT20", "VHT80", "HE160", "EHT320" */
+#define ZMESH_GEN_HT             0U
+#define ZMESH_GEN_VHT            1U
+#define ZMESH_GEN_HE             2U
+#define ZMESH_GEN_EHT            3U
+#define ZMESH_GEN_NONE           0xFFU
+/* w: 0 = 20, 1 = 40, 2 = 80, 3 = 160, 4 = 320 MHz */
+#define ZMESH_MODE_BIT(gen, w)   (1UL << ((gen) * 5U + (w)))
+
+/* Bit of a channel in zmesh_radio_ir.chans, -1 when there is none */
+static inline int zmesh_chan_bit(uint8_t band, uint8_t ch)
+{
+	if (band == 0U)
+		return (ch >= 1U && ch <= 14U) ? (int)ch - 1 : -1;
+	if (band == 1U) {
+		if (ch >= 36U && ch <= 64U && (ch - 36U) % 4U == 0U)
+			return (int)(ch - 36U) / 4;
+		if (ch >= 100U && ch <= 144U && (ch - 100U) % 4U == 0U)
+			return 8 + (int)(ch - 100U) / 4;
+		if (ch >= 149U && ch <= 177U && (ch - 149U) % 4U == 0U)
+			return 20 + (int)(ch - 149U) / 4;
+		return -1;
+	}
+	return (ch >= 1U && ch <= 233U && (ch - 1U) % 4U == 0U) ? (int)(ch - 1U) / 4 : -1;
+}
+
+/* A further AP on the same radio (the main one is in zmesh_radio_ir) */
+struct zmesh_bss_ir {
+	uint8_t bssid[6];
+	char    ifname[16];
+	char    ssid[33];
+};
+
+#define ZMESH_MAX_EXTRA_BSS      3U
+
 struct zmesh_radio_ir {
 	uint8_t         ruid[6];
 	uint8_t         bssid[6];
@@ -105,6 +173,28 @@ struct zmesh_radio_ir {
 	char            ifname[16];    /* primary AP VAP e.g. ath0 */
 	char            ctrl_dir[64];  /* e.g. /var/run/hostapd-wifi0 */
 	char            ssid[33];
+	/*
+	 * Live state. A backend that measures it sets ZMESH_RV_STATE in valid;
+	 * then a value without its bit is unknown. valid 0: only the above.
+	 */
+	uint8_t         valid;         /* ZMESH_RV_* */
+	uint8_t         subband;       /* 0 = first radio of the band, 1 = second 5G */
+	bool            up;
+	bool            disabled;
+	bool            starting;      /* coming up or in a CAC */
+	uint8_t         gen;           /* ZMESH_GEN_* */
+	uint8_t         util;          /* channel load, 0..255 */
+	uint16_t        sta_count;
+	int8_t          max_txpower;   /* dBm, 0 = unknown */
+	uint32_t        modes;         /* ZMESH_MODE_BIT(), 0 = unknown */
+	uint64_t        chans;         /* zmesh_chan_bit(), 0 = unknown */
+	uint8_t         cfg_channel;   /* 0 = auto */
+	uint8_t         cfg_gen;       /* ZMESH_GEN_NONE: none or legacy */
+	uint16_t        cfg_width;
+	int8_t          cfg_txpower;   /* dBm, 0 = driver default */
+	uint8_t         cfg_err;       /* ZMESH_RCFG_* */
+	uint8_t         extra_count;
+	struct zmesh_bss_ir extra[ZMESH_MAX_EXTRA_BSS];
 };
 
 struct zmesh_sta_metric_ir {
@@ -136,6 +226,70 @@ struct zmesh_node_ir {
 	struct zmesh_radio_ir radios[ZMESH_MAX_RADIOS];
 };
 
+/* Fields present in struct zmesh_radio_cfg_ir */
+#define ZMESH_SET_CHANNEL       (1U << 0)
+#define ZMESH_SET_HTMODE        (1U << 1)
+#define ZMESH_SET_TXPOWER       (1U << 2)
+#define ZMESH_SET_POWER_LEVEL   (1U << 3)
+#define ZMESH_SET_DISABLED      (1U << 4)
+
+#define ZMESH_MAX_RADIO_CFG     4U
+
+/* Radio settings of the controller for one radio. Not in set: not managed */
+struct zmesh_radio_cfg_ir {
+	uint8_t  band;                /* 0=2.4G, 1=5G, 2=6G */
+	uint8_t  subband;             /* 1 = second 5G */
+	uint8_t  set;                 /* ZMESH_SET_* */
+	uint8_t  channel;             /* 0 = auto */
+	uint8_t  gen;                 /* ZMESH_GEN_* */
+	uint16_t width;               /* MHz */
+	int8_t   txpower_dbm;
+	uint8_t  power_level;         /* 1 high, 2 middle, 3 low */
+	bool     disabled;
+};
+
+/* zmesh_intent_ir.band_mask: the radio settings only, no network */
+#define ZMESH_BAND_NONE         0x80U
+
+/* Settings of all radios as the M2 has them; not present: touch nothing */
+struct zmesh_radio_cfg_set {
+	bool     present;
+	uint8_t  policy;              /* ZMESH_ROAM_* */
+	uint16_t mdid;
+	uint8_t  count;
+	struct zmesh_radio_cfg_ir r[ZMESH_MAX_RADIO_CFG];
+};
+
+#define ZMESH_ROAM_11K          0x01U
+#define ZMESH_ROAM_11V          0x02U
+#define ZMESH_ROAM_11R          0x04U
+#define ZMESH_ROAM_VALID        0x80U
+
+/*
+ * MAC list in an M2 (ZMESH_EXT_CAP_ACL), at most as many as the page takes.
+ * Not present: keep what is there. An empty one: no list any more.
+ */
+#define ZMESH_WSC_MAX_ACL      32U
+#define ZMESH_WSC_ACL_OFF      0U
+#define ZMESH_WSC_ACL_ALLOW    1U
+#define ZMESH_WSC_ACL_DENY     2U
+
+struct zmesh_wsc_acl {
+	bool    present;
+	uint8_t policy;
+	uint8_t count;
+	uint8_t macs[ZMESH_WSC_MAX_ACL][6];
+};
+
+/* Per-band credential block carried in the optional EXT_INTENT_DELTA tail */
+#define ZMESH_EXT_MAX_BAND_CREDS 3U
+struct zmesh_intent_band_cred {
+	uint8_t  band_bit;      /* 0=2.4G, 1=5G, 2=6G */
+	char     ssid[33];
+	char     passphrase[65];
+	uint8_t  akm_mask;      /* 0 = fall back to intent-wide akm_mask */
+};
+
 struct zmesh_intent_ir {
 	uint32_t tx_id;
 	char     ssid[33];
@@ -149,6 +303,23 @@ struct zmesh_intent_ir {
 	bool     roam_11r;
 	uint16_t mdid;
 	uint8_t  band_mask;   /* 0=all bands, bit0=2.4G, bit1=5G, bit2=6G */
+	struct zmesh_radio_cfg_set radio_cfg; /* from the M2 */
+	struct zmesh_wsc_acl acl; /* the same */
+	/* v2.0 / v3.0 multi-BSS & VLAN extension fields */
+	bool     split_band;
+	char     ssid_5g[33];
+	char     passphrase_5g[65];
+	uint8_t  akm_mask_5g;
+	bool     guest_enabled;
+	char     guest_ssid[33];
+	char     guest_passphrase[65];
+	uint8_t  guest_akm_mask;
+	uint16_t guest_vlan_id;
+	bool     iot_enabled;
+	char     iot_ssid[33];
+	char     iot_passphrase[65];
+	uint8_t  n_band_creds;
+	struct zmesh_intent_band_cred band_creds[ZMESH_EXT_MAX_BAND_CREDS];
 };
 
 struct zmesh_roam_req_ir {

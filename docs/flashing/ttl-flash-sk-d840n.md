@@ -2,7 +2,7 @@
 
 - **适用机型**：Skyworth SK-D840N（中国移动，`vid=5` / `TDY0A`，无 Wi-Fi）— **已实测（#41）**
 - **Target Profile**：`skyworth_sk-d840n`
-- **硬件规格**：`ZX279133`（双核 A53）、512 MiB DDR、256 MiB SPI-NAND（多批次兼容 `GD5F2GM7UExxG` / `Unim` / `Winbond`）、10G XG-PON/GPON/10G-EPON + 1× 2.5G (`RTL8226`/`RTL8221B`) + 3× 1G + 双 USB
+- **硬件规格**：`ZX279133`（双核 A53）、512 MiB DDR、256 MiB SPI-NAND（多批次兼容 `GD5F2GM7UExxG` / `Unim` / `Winbond`）、单模 10G 光口（1577 nm / 1270 nm，支持 XG-PON / 10G-EPON 非对称，**硬件不支持 GPON / 1G-EPON**）+ 1× 2.5G (`RTL8226`/`RTL8221B`) + 3× 1G + 双 USB
 - **引导特点**：**`zxboot-ubi` 零环境变量修改方案**，原厂 `U-Boot 2021.01-svn308776` 自动跳过已格为 UBI 的 `kernel0` 并直启 `kernel1`（固定 `bootm 0x880001e0#conf@133`）
 
 ---

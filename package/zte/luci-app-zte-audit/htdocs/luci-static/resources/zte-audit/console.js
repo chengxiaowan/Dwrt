@@ -196,10 +196,6 @@ function barCell(pct, cls) {
 	]);
 }
 
-function led(state) {
-	return E('span', { 'class': 'zac-led is-' + state, 'aria-hidden': 'true' });
-}
-
 function kv(label, value, opts) {
 	var o = opts || {};
 
@@ -252,7 +248,7 @@ function severityBadge(sev) {
 	var key = severityRisk(sev);
 
 	return E('span', { 'class': 'zac-risk ' + (RISK[key] || RISK.info).cls },
-		sev === 'alert' ? '严重' : (sev === 'warn' ? '警告' : (sev === 'info' ? '提示' : String(sev || '-'))));
+		(RISK[key] || RISK.info).label);
 }
 
 /* ------------------------------------------------------------------ */
@@ -289,7 +285,7 @@ function table(cols, rows, opts) {
 		E('table', { 'class': 'zac-table' + (o.dense ? ' is-dense' : '') }, [
 			E('thead', {}, [
 				E('tr', {}, cols.map(function(c) {
-					return E('th', { 'class': c.num ? 'is-num' : '' }, c.label);
+					return E('th', { scope: 'col', 'class': c.num ? 'is-num' : '' }, c.label);
 				}))
 			]),
 			E('tbody', {}, rows.length ? rows : [
@@ -310,12 +306,12 @@ function renderCommandBar(ctx, data) {
 	var st = data.status || {};
 	var running = !!(st.running && st.enabled);
 	var uciEnabled = host.uciEnabled;
-	var self = this;
 
-	function filterSelect(label, options, value, onChange, cls) {
+	function filterSelect(label, options, value, onChange) {
 		var sel = E('select', {
-			'class': 'zac-filter-select' + (cls ? ' ' + cls : ''),
+			'class': 'zac-filter-select',
 			'aria-label': label,
+			'title': label,
 			change: function(ev) { onChange(ev.target.value); }
 		}, options.map(function(o) {
 			return E('option', {
@@ -346,17 +342,25 @@ function renderCommandBar(ctx, data) {
 	var queryInput = E('input', {
 		type: 'text',
 		'class': 'zac-filter-input',
-		placeholder: '域名 / SNI / IP / 扩展信息',
-		value: host.filterQuery || '',
-		'aria-label': '行为关键字过滤'
+		'placeholder': '域名 / SNI / IP / 扩展信息',
+		'value': host.filterQuery || '',
+		'aria-label': '行为关键字过滤',
+		'title': '按 / 聚焦关键字输入，Esc 清除',
+		'autocomplete': 'off',
+		'spellcheck': 'false',
+		'enterkeyhint': 'search'
 	});
 
 	var macInput = E('input', {
 		type: 'text',
 		'class': 'zac-filter-input is-mac',
-		placeholder: '终端 MAC',
-		value: host.filterMac || '',
-		'aria-label': '终端 MAC 过滤'
+		'placeholder': '终端 MAC',
+		'value': host.filterMac || '',
+		'aria-label': '终端 MAC 过滤',
+		'title': '按终端 MAC 过滤（支持 AA:BB:.. 前缀）',
+		'autocomplete': 'off',
+		'spellcheck': 'false',
+		'enterkeyhint': 'search'
 	});
 
 	var applyFilters = function() {
@@ -379,7 +383,25 @@ function renderCommandBar(ctx, data) {
 		}
 	});
 
-	var filterBar = E('div', { 'class': 'zac-cmdbar-filters' }, nonNull([
+	var activeFilters = 0;
+	if (host.filterProto) activeFilters++;
+	if (host.filterAction) activeFilters++;
+	if (host.filterQuery) activeFilters++;
+	if (host.filterMac) activeFilters++;
+	if (Number(host.filterWindow || 0) > 0) activeFilters++;
+	var recordScopeActive = false;
+	try { recordScopeActive = !!(host.consoleNeeds && host.consoleNeeds().list); } catch (e) {}
+	var filterStateText = '记录筛选 ' + activeFilters + ' 项' +
+		(recordScopeActive ? '' : ' · 当前页不生效');
+	var filterStateTitle = recordScopeActive ?
+		'记录流筛选仅作用于行为记录明细与事件列表，不影响统计窗口和排行报表' :
+		'当前页面只使用统计窗口；记录流筛选切换到行为流或事件模块后生效';
+
+	var filterBar = E('div', {
+		'class': 'zac-cmdbar-filters' + (recordScopeActive ? '' : ' is-record-scope-off'),
+		'role': 'search',
+		'aria-label': '统计窗口与记录流筛选'
+	}, nonNull([
 		filterSelect('统计窗口', winOptions, host.overviewWindow, function(v) {
 			host.overviewWindow = Number(v) || 0;
 			host.refreshView(true);
@@ -393,7 +415,7 @@ function renderCommandBar(ctx, data) {
 		filterSelect('动作', actionOptions, host.filterAction, function(v) {
 			host.applyFilter({ action: v });
 		}),
-		E('label', { 'class': 'zac-filter' }, [
+		E('label', { 'class': 'zac-filter is-grow' }, [
 			E('span', { 'class': 'zac-filter-label' }, '关键字'),
 			queryInput
 		]),
@@ -402,12 +424,20 @@ function renderCommandBar(ctx, data) {
 			macInput
 		]),
 		E('div', { 'class': 'zac-filter-actions' }, [
+			E('span', {
+				'class': 'zac-filter-state' + (activeFilters ? ' is-active' : '') +
+					(recordScopeActive ? '' : ' is-scope-off'),
+				'role': 'status',
+				'aria-live': 'polite',
+				'data-role': 'filter-state',
+				'title': filterStateTitle
+			}, filterStateText),
 			E('button', {
 				type: 'button',
 				'class': 'zac-btn is-primary',
 				title: '应用关键字与终端过滤',
 				click: applyFilters
-			}, [ icon(ICONS.search), '查询' ]),
+			}, [ icon(ICONS.search), E('span', {}, '查询') ]),
 			E('button', {
 				type: 'button',
 				'class': 'zac-btn',
@@ -422,21 +452,22 @@ function renderCommandBar(ctx, data) {
 					host.page = 1;
 					host.refreshView(true);
 				}
-			}, [ icon(ICONS.refresh), '重置' ])
+			}, [ icon(ICONS.refresh), E('span', {}, '重置') ])
 		])
 	]));
 
+	var nowSec = Math.floor(Date.now() / 1000);
+	var statusCls = (!running && uciEnabled) ? ' is-warn' : '';
+	var statusText = running ? '审计运行中' : (uciEnabled ? '审计未响应' : '审计待机中');
+	var statusSub = running
+		? ('ZCAM ' + ctx.fmtNum(st.hw_zcam_flows) + ' / SE-HASH ' + ctx.fmtNum(st.hw_ddr_flows) +
+		   ' · 自检 ' + (st.selftest_ok ? '通过' : '未就绪') +
+		   (st.uptime_sec ? ' · 运行 ' + ctx.fmtUptime(st.uptime_sec) : ''))
+		: (uciEnabled ? '守护进程未响应' : '未启用采集');
 	var brand = E('div', { 'class': 'zac-cmdbar-brand' }, [
-		E('div', { 'class': 'zac-cmdbar-brand-main' }, [
-			led(running ? 'ok' : (uciEnabled ? 'warn' : 'off')),
-			E('div', {}, [
-				E('div', { 'class': 'zac-cmdbar-title' }, 'NPU 行为审计控制台'),
-				E('div', { 'class': 'zac-cmdbar-sub' }, running
-					? ('ZCAM ' + ctx.fmtNum(st.hw_zcam_flows) + ' / SE-HASH ' + ctx.fmtNum(st.hw_ddr_flows) +
-					   ' · 自检 ' + (st.selftest_ok ? '通过' : '未就绪') +
-					   (st.uptime_sec ? ' · 运行 ' + ctx.fmtUptime(st.uptime_sec) : ''))
-					: (uciEnabled ? '审计已启用但守护进程未响应' : '审计待机中（内核 Static Key = NOP · 0 KiB 动态内存）'))
-			])
+		E('div', { 'class': 'zac-cmdbar-head' }, [
+			E('span', { 'class': 'zac-cmdbar-state' + statusCls }, statusText),
+			E('span', { 'class': 'zac-cmdbar-sub' }, statusSub)
 		]),
 		E('div', { 'class': 'zac-cmdbar-meta' }, nonNull([
 			st.device_id ? kv('设备', st.device_id, { mono: true }) : null,
@@ -445,52 +476,77 @@ function renderCommandBar(ctx, data) {
 			kv('唯一域名', ctx.fmtNum(st.unique_domains))
 		]))
 	]);
+	var filterOpen = host._filterOpen === true || (host._filterOpen !== false && activeFilters > 0);
+	var filterToggle = E('button', {
+		type: 'button',
+		'class': 'zac-filter-toggle',
+		'aria-expanded': filterOpen ? 'true' : 'false',
+		'aria-controls': 'zac-filter-row',
+		click: function() {
+			var bar = this.closest ? this.closest('.zac-cmdbar') : null;
+			if (!bar)
+				return;
+			var open = !bar.classList.contains('is-filter-open');
+			host._filterOpen = open;
+			bar.classList.toggle('is-filter-open', open);
+			this.setAttribute('aria-expanded', open ? 'true' : 'false');
+		}
+	}, [ icon(ICONS.filter), E('span', {}, '筛选'),
+		activeFilters ? E('span', { 'class': 'zac-filter-count' }, String(activeFilters)) : null ]);
 
 	var actions = E('div', { 'class': 'zac-cmdbar-actions' }, [
-		E('span', { 'class': 'zac-clock', 'data-role': 'updated' },
-			host.lastUpdated ? ctx.fmtTime(Math.floor(host.lastUpdated / 1000), false) : '--:--:--'),
-		E('label', { 'class': 'zac-auto' }, [
+		filterToggle,
+		E('time', {
+			'class': 'zac-clock',
+			'data-role': 'updated',
+			'datetime': new Date(nowSec * 1000).toISOString(),
+			'title': '当前时间 · 上次刷新 ' + (host.lastUpdated ?
+				ctx.fmtTime(Math.floor(host.lastUpdated / 1000)) : '-')
+		}, ctx.fmtClock(nowSec, true)),
+		E('label', {
+			'class': 'zac-auto',
+			'title': '每 5 秒刷新页面数据；页面隐藏时自动暂停'
+		}, [
 			E('input', {
 				type: 'checkbox',
+				'aria-label': '自动刷新',
 				checked: host.autoRefresh ? 'checked' : null,
-				change: function(ev) { host.autoRefresh = ev.target.checked; }
+				change: function(ev) { host.setAutoRefresh(ev.target.checked); }
 			}),
 			E('span', {}, '自动刷新')
 		]),
 		E('button', {
 			type: 'button',
 			'class': 'zac-btn',
-			title: '立即刷新状态与记录',
-			click: function() { host.refreshView(true); }
-		}, [ icon(ICONS.refresh), host._loading ? '刷新中…' : '刷新' ]),
+			'data-role': 'refresh-btn',
+			'title': '立即刷新状态与记录',
+			'aria-label': host._loading ? '正在刷新' : '立即刷新',
+			'disabled': host._loading ? 'disabled' : null,
+			click: function() { if (!host._loading) host.refreshView(true); }
+		}, [ icon(ICONS.refresh), E('span', { 'data-role': 'btn-label' },
+			host._loading ? '刷新中…' : '刷新') ]),
 		E('button', {
 			type: 'button',
 			'class': 'zac-btn',
-			title: '导出当前筛选的审计记录 (JSONL)',
+			'data-export-kind': 'records',
+			'data-base-label': '导出',
+			'title': '导出当前筛选的审计记录 (JSONL)',
+			'disabled': host._exporting ? 'disabled' : null,
 			click: function() { host.exportText('records', 'zte-audit-records.jsonl'); }
-		}, [ icon(ICONS.download), '导出' ]),
+		}, [ icon(ICONS.download), E('span', { 'data-role': 'btn-label' },
+			host._exporting === 'records' ? '导出中…' : '导出') ]),
 		E('button', {
 			type: 'button',
 			'class': 'zac-btn ' + (running ? 'is-danger' : 'is-primary'),
+			title: running ? '停用审计采集' : '启用审计采集',
 			disabled: host._saving ? 'disabled' : null,
-			click: function() {
-				if (host._saving)
-					return;
-				if (host.activeTab === 'settings' && host._draft && host.draftDirty()) {
-					host.notifyDraftPending();
-					return;
-				}
-				var s = host.readUciSettings();
-
-				s.enabled = !(running || uciEnabled);
-				host.saveSettings(s);
-			}
+			click: function() { host.toggleAuditEnabled(running || uciEnabled); }
 		}, host._saving ? '处理中…' : (running ? '停用审计' : '启用审计'))
 	]);
 
-	return E('div', { 'class': 'zac-cmdbar' }, [
+	return E('div', { 'class': 'zac-cmdbar' + (filterOpen ? ' is-filter-open' : '') }, [
 		E('div', { 'class': 'zac-cmdbar-row is-top' }, [ brand, actions ]),
-		E('div', { 'class': 'zac-cmdbar-row is-filters' }, [ filterBar ])
+		E('div', { 'class': 'zac-cmdbar-row is-filters', id: 'zac-filter-row' }, [ filterBar ])
 	]);
 }
 
@@ -509,10 +565,12 @@ function renderNav(ctx, data) {
 
 		if (group.key === 'workspace') {
 			WORKSPACE_TABS.forEach(function(t) {
+				var def = host.workspaceDef ? host.workspaceDef(t.key) : null;
 				list.push({
 					key: 'tab:' + t.key,
 					label: t.label,
 					icon: t.icon,
+					desc: def && def.desc ? def.desc : t.label,
 					badge: host.workspaceBadge(t.key, st),
 					active: active === 'workspace' && host.activeTab === t.key,
 					click: function() { host.openWorkspace(t.key); }
@@ -525,6 +583,7 @@ function renderNav(ctx, data) {
 						key: m.key,
 						label: m.label,
 						icon: m.icon,
+						desc: m.desc || m.label,
 						badge: null,
 						active: active === m.key,
 						click: function() { host.openModule(m.key); }
@@ -543,18 +602,23 @@ function renderNav(ctx, data) {
 						type: 'button',
 						'class': 'zac-nav-item' + (it.active ? ' is-active' : ''),
 						'aria-current': it.active ? 'page' : null,
+						'data-module': it.key,
+						'title': it.desc,
 						click: it.click
 					}, [
 						icon(ICONS[it.icon] || ICONS.gauge, 'zac-nav-ico'),
 						E('span', { 'class': 'zac-nav-label' }, it.label),
-						it.badge ? E('span', { 'class': 'zac-nav-badge' }, String(it.badge)) : null
+						it.badge ? E('span', {
+							'class': 'zac-nav-badge',
+							'aria-label': String(it.badge) + ' 条待关注'
+						}, String(it.badge)) : null
 					])
 				]);
 			}))
 		]));
 	});
 
-	return E('div', { 'class': 'zac-nav', 'aria-label': '控制台模块导航' }, items);
+	return E('nav', { 'class': 'zac-nav', 'aria-label': '控制台模块导航' }, items);
 }
 
 /* ------------------------------------------------------------------ */
@@ -580,40 +644,48 @@ function renderDashboard(ctx, data) {
 		Number(sum.tls_hits || 0) + Number(sum.quic_hits || 0) + Number(sum.l4_hits || 0);
 	var blockHits = Number(sum.block_hits || 0);
 
+	var ruleHitShare = ratioPct(sum.rule_hits || st.rule_alerts, totalHits);
 	var kpiDefs = [
-		{ label: '捕获连接', value: st.total_events, unit: '条',
-		  foot: '内存保留 ' + ctx.fmtNum(st.stored_records) + ' / ' + ctx.fmtNum(st.max_records || 0),
+		{ label: '捕获连接', value: st.total_events, unit: '条 · 累计',
+		  foot: '累计口径 · 内存保留 ' + ctx.fmtNum(st.stored_records) + ' / ' + ctx.fmtNum(st.max_records || 0),
 		  bar: ratioPct(st.stored_records, st.max_records), barCls: 'is-accent',
+		  barTitle: '内存记录占用率',
 		  icon: 'activity', drill: function() { host.openWorkspace('stream'); } },
-		{ label: '窗口命中', value: totalHits, unit: '次',
-		  foot: '聚合记录 ' + ctx.fmtNum(sum.records) + ' 条 · 窗口 ' + ctx.fmtNum(sum.window_sec || 0) + 's',
+		{ label: '窗口命中', value: totalHits, unit: '次 · 窗口',
+		  foot: '当前统计窗口 · 聚合记录 ' + ctx.fmtNum(sum.records) + ' 条 · 窗口 ' + ctx.fmtNum(sum.window_sec || 0) + 's',
 		  bar: 0, icon: 'trend', drill: function() { host.openModule('traffic'); } },
-		{ label: 'DNS 查询', value: st.dns_hits, unit: '次',
-		  foot: '唯一域名 ' + ctx.fmtNum(st.unique_domains) + ' 个',
-		  bar: ratioPct(sum.dns_hits, protoTotal), barCls: 'is-dns', icon: 'globe',
-		  drill: function() { host.drillProto('DNS'); } },
-		{ label: 'TLS / HTTP', value: Number(st.tls_hits || 0) + Number(st.http_hits || 0), unit: '次',
-		  foot: 'ECH 加密扩展 ' + ctx.fmtNum(st.ech_hits) + ' 次',
+		{ label: 'DNS 查询', value: st.dns_hits, unit: '次 · 累计',
+		  foot: '累计口径 · 唯一域名 ' + ctx.fmtNum(st.unique_domains) + ' 个',
+		  bar: ratioPct(sum.dns_hits, protoTotal), barCls: 'is-dns',
+		  barTitle: '窗口内协议占比',
+		  icon: 'globe', drill: function() { host.drillProto('DNS'); } },
+		{ label: 'TLS / HTTP', value: Number(st.tls_hits || 0) + Number(st.http_hits || 0), unit: '次 · 累计',
+		  foot: '累计口径 · ECH 加密扩展 ' + ctx.fmtNum(st.ech_hits) + ' 次',
 		  bar: ratioPct(Number(sum.tls_hits || 0) + Number(sum.http_hits || 0), protoTotal), barCls: 'is-tls',
+		  barTitle: '窗口内协议占比',
 		  icon: 'link', drill: function() { host.drillProto('TLS'); } },
-		{ label: 'QUIC v1/v2', value: st.quic_hits, unit: '次',
-		  foot: '后量子 2 包 ' + ctx.fmtNum(st.pq_2pkt_hits) + ' 次',
-		  bar: ratioPct(sum.quic_hits, protoTotal), barCls: 'is-quic', icon: 'shield',
-		  drill: function() { host.drillProto('QUIC'); } },
-		{ label: '活跃终端', value: st.active_clients, unit: '台',
-		  foot: '准入未登记 ' + ctx.fmtNum(st.admission_unknown) + ' 台',
+		{ label: 'QUIC v1/v2', value: st.quic_hits, unit: '次 · 累计',
+		  foot: '累计口径 · 后量子 2 包 ' + ctx.fmtNum(st.pq_2pkt_hits) + ' 次',
+		  bar: ratioPct(sum.quic_hits, protoTotal), barCls: 'is-quic',
+		  barTitle: '窗口内协议占比',
+		  icon: 'shield', drill: function() { host.drillProto('QUIC'); } },
+		{ label: '活跃终端', value: st.active_clients, unit: '台 · 当前',
+		  foot: '当前聚合表 · 准入未登记 ' + ctx.fmtNum(st.admission_unknown) + ' 台',
 		  bar: 0, icon: 'users', drill: function() { host.openWorkspace('clients'); } },
-		{ label: 'SQM 阻断', value: st.sqm_block_hits, unit: '次',
-		  foot: '占窗口命中 ' + pctText(blockHits, totalHits),
-		  bar: ratioPct(blockHits, totalHits), barCls: 'is-danger', icon: 'block',
-		  drill: function() { host.openModule('events'); } },
-		{ label: '规则命中', value: st.rule_alerts, unit: '次',
-		  foot: '启用 ' + ctx.fmtNum(st.rules_enabled || 0) + ' / ' + ctx.fmtNum(st.rules_total || 0) + ' 条',
-		  bar: ratioPct(st.rule_alerts, st.rule_alerts || 0), barCls: 'is-warn', icon: 'rules',
-		  drill: function() { host.openWorkspace('rules'); } }
+		{ label: 'SQM 阻断', value: st.sqm_block_hits, unit: '次 · 累计',
+		  foot: '累计口径 · 占窗口命中 ' + pctText(blockHits, totalHits),
+		  bar: ratioPct(blockHits, totalHits), barCls: 'is-danger',
+		  barTitle: '阻断占窗口命中比例',
+		  icon: 'block', drill: function() { host.openModule('events'); } },
+		{ label: '规则命中', value: st.rule_alerts, unit: '次 · 累计',
+		  foot: '累计口径 · 占窗口命中 ' + pctText(sum.rule_hits || 0, totalHits) +
+			' · 启用 ' + ctx.fmtNum(st.rules_enabled || 0) + ' / ' + ctx.fmtNum(st.rules_total || 0) + ' 条',
+		  bar: ruleHitShare, barCls: 'is-warn', barTitle: '规则命中占窗口命中比例',
+		  icon: 'rules', drill: function() { host.openWorkspace('rules'); } }
 	];
 
 	var kpiBand = E('div', { 'class': 'zac-kpi-band' }, kpiDefs.map(function(k) {
+		var hasBar = Number(k.bar) > 0;
 		return E('button', {
 			type: 'button',
 			'class': 'zac-kpi',
@@ -627,8 +699,15 @@ function renderDashboard(ctx, data) {
 			]),
 			E('div', { 'class': 'zac-kpi-value' }, ctx.fmtNum(k.value)),
 			E('div', { 'class': 'zac-kpi-foot' }, k.foot),
-			E('div', { 'class': 'zac-kpi-bar' }, [
-				E('span', { 'class': 'zac-bar-fill ' + (k.barCls || 'is-accent'), style: 'width:' + Math.max(2, k.bar) + '%' })
+			E('div', {
+				'class': 'zac-kpi-bar' + (hasBar ? '' : ' is-zero'),
+				'title': k.barTitle || null,
+				'aria-hidden': 'true'
+			}, [
+				E('span', {
+					'class': 'zac-bar-fill ' + (k.barCls || 'is-accent'),
+					style: 'width:' + (hasBar ? k.bar : 0) + '%'
+				})
 			])
 		]);
 	}));
@@ -717,9 +796,8 @@ function renderDashboard(ctx, data) {
 	}, [
 		E('div', { 'class': 'zac-health-list' }, healthItems.map(function(h) {
 			return E('div', { 'class': 'zac-health-row' }, [
-				led(h.ok ? 'ok' : 'bad'),
 				E('span', { 'class': 'zac-health-label' }, h.label),
-				E('span', { 'class': 'zac-health-value' }, h.value)
+				E('span', { 'class': 'zac-health-value' + (h.ok ? '' : ' is-bad') }, h.value)
 			]);
 		}))
 	]);
@@ -730,11 +808,9 @@ function renderDashboard(ctx, data) {
 		return E('button', {
 			type: 'button',
 			'class': 'zac-seg-btn' + (host.trendMode === m[0] ? ' is-active' : ''),
+			'aria-pressed': host.trendMode === m[0] ? 'true' : 'false',
 			click: function() {
-				if (host.trendMode === m[0])
-					return;
-				host.trendMode = m[0];
-				host.refreshDomOnly();
+				host.setTrendMode(m[0]);
 			}
 		}, m[1]);
 	});
@@ -764,7 +840,7 @@ function renderDashboard(ctx, data) {
 		[ 'QUIC', sum.quic_hits ], [ 'L4', sum.l4_hits ]
 	];
 	var donutLegendRows = protoRows.map(function(r) {
-		return E('div', { 'class': 'zac-legend-row' }, [
+		return E('div', { 'class': 'zac-legend-row zaudit-legend-row' }, [
 			E('span', { 'class': 'zac-legend-swatch zac-bg-' + r[0].toLowerCase() }),
 			E('span', { 'class': 'zac-legend-name' }, r[0]),
 			E('span', { 'class': 'zac-legend-val' }, ctx.fmtNum(r[1])),
@@ -862,7 +938,13 @@ function renderDashboard(ctx, data) {
 					(r.last_target ? '最近目标 ' + r.last_target + ' · ' : '') + (r.last_ts ? ctx.fmtTime(r.last_ts) : ''))
 			])
 		]);
-	})) : E('div', { 'class': 'zac-empty-inline' }, '当前暂无规则命中（可在“规则与告警”中配置关注规则）。'));
+	})) : E('div', { 'class': 'zac-empty-inline' }, [
+		E('div', {}, '当前暂无规则命中（启用规则后，命中事件会进入告警历史）。'),
+		E('button', {
+			type: 'button', 'class': 'zac-btn is-ghost',
+			click: function() { host.openWorkspace('rules'); }
+		}, '去配置规则')
+	]));
 
 	return E('div', { 'class': 'zac-grid' }, [
 		kpiBand,
@@ -890,11 +972,9 @@ function renderTraffic(ctx, data) {
 		return E('button', {
 			type: 'button',
 			'class': 'zac-seg-btn' + (host.trendMode === m[0] ? ' is-active' : ''),
+			'aria-pressed': host.trendMode === m[0] ? 'true' : 'false',
 			click: function() {
-				if (host.trendMode === m[0])
-					return;
-				host.trendMode = m[0];
-				host.refreshDomOnly();
+				host.setTrendMode(m[0]);
 			}
 		}, m[1]);
 	});
@@ -1175,16 +1255,27 @@ function renderRanking(ctx, data) {
 		return E('button', {
 			type: 'button',
 			'class': 'zac-seg-btn' + (dim === d.key ? ' is-active' : ''),
+			'aria-pressed': dim === d.key ? 'true' : 'false',
 			click: function() {
 				if (host.rankDim === d.key)
 					return;
-				host.rankDim = d.key;
-				host.refreshView(true);
+				host.setRankDim(d.key);
 			}
 		}, d.label);
 	});
 
-	var tableRows = rows.map(function(r, idx) {
+	var rankLimit = Math.max(20, Number(host.rankShown) || 60);
+	var shownRows = rows.slice(0, rankLimit);
+	var truncatedRank = shownRows.length < rows.length;
+	var toggleRankBtn = rows.length > 60 ? E('button', {
+		type: 'button',
+		'class': 'zac-btn is-ghost',
+		click: function() {
+			host.setRankShown(truncatedRank ? rows.length : 60);
+		}
+	}, truncatedRank ? ('显示全部 ' + rows.length + ' 项') : '收起列表') : null;
+
+	var tableRows = shownRows.map(function(r, idx) {
 		return E('tr', {}, [
 			E('td', { 'class': 'is-rank' }, E('span', { 'class': 'zac-rank-badge' + (idx < 3 ? ' is-top' : '') }, String(idx + 1))),
 			E('td', {}, [
@@ -1220,13 +1311,17 @@ function renderRanking(ctx, data) {
 
 	var rankCard = card(meta.label + '排行', {
 		icon: meta.icon,
-		sub: '共 ' + ctx.fmtNum(rows.length) + ' 项 · 命中合计 ' + ctx.fmtNum(totalHits) + ' 次 · ' + meta.scope + '口径'
+		sub: '共 ' + ctx.fmtNum(rows.length) + ' 项 · 命中合计 ' + ctx.fmtNum(totalHits) + ' 次 · ' + meta.scope + '口径',
+		actions: toggleRankBtn ? [ toggleRankBtn ] : null
 	}, [
 		table([
 			{ label: '#' }, { label: meta.label }, { label: '命中', num: true },
 			{ label: '阻断', num: true }, { label: '占比', num: true }, { label: '' },
 			{ label: '分项' }, { label: '最近活动' }, { label: '' }
-		], tableRows, { dense: true, scroll: true, empty: '当前维度暂无统计数据' })
+		], tableRows, { dense: true, scroll: true, empty: '当前维度暂无统计数据' }),
+		truncatedRank ? E('div', { 'class': 'zac-hint' },
+			'为控制渲染开销，当前展示前 ' + shownRows.length + ' 项（共 ' + rows.length +
+			' 项，按命中降序）；可点击“显示全部”查看完整排行。') : null
 	]);
 
 	return E('div', { 'class': 'zac-grid' }, [
@@ -1259,13 +1354,13 @@ function renderEvents(ctx, data) {
 
 	var levelCards = [
 		{ key: 'critical', label: '严重', count: blocked.length, hint: '当前筛选内的 SQM 策略阻断记录' },
-		{ key: 'high', label: '高危', count: ruleHits.filter(function(r) { return r.severity === 'alert'; }).length,
-		  hint: 'severity=alert 的命中规则' },
-		{ key: 'medium', label: '中危', count: ruleHits.filter(function(r) { return r.severity === 'warn'; }).length,
-		  hint: 'severity=warn 的命中规则' },
-		{ key: 'low', label: '低危', count: ruleHits.filter(function(r) { return r.severity === 'info'; }).length,
-		  hint: 'severity=info 的命中规则' },
-		{ key: 'info', label: '引擎告警', count: alerts.length, hint: '守护进程与采集链路健康告警' }
+		{ key: 'high', label: '高', count: ruleHits.filter(function(r) { return r.severity === 'alert'; }).length,
+		  hint: '告警级规则命中' },
+		{ key: 'medium', label: '中', count: ruleHits.filter(function(r) { return r.severity === 'warn'; }).length,
+		  hint: '警告级规则命中' },
+		{ key: 'low', label: '低', count: ruleHits.filter(function(r) { return r.severity === 'info'; }).length,
+		  hint: '信息级规则命中' },
+		{ key: 'info', label: '提示', count: alerts.length, hint: '引擎与采集链路当前异常提示' }
 	];
 
 	var levelBand = E('div', { 'class': 'zac-level-band' }, levelCards.map(function(l) {
@@ -1273,6 +1368,7 @@ function renderEvents(ctx, data) {
 			type: 'button',
 			'class': 'zac-level-card ' + (RISK[l.key] || RISK.info).cls,
 			title: l.hint,
+			'aria-label': l.label + '：' + l.count + ' 条 · ' + l.hint,
 			click: function() {
 				if (l.key === 'critical')
 					host.drillAction('SQM_BLOCK');
@@ -1290,6 +1386,182 @@ function renderEvents(ctx, data) {
 			E('div', { 'class': 'zac-level-hint' }, l.hint)
 		]);
 	}));
+
+	var alertData = data.alerts || {};
+	var alertEvents = Array.isArray(alertData.alerts) ? alertData.alerts.slice() : [];
+	alertEvents.sort(function(a, b) {
+		return (Number(b.last_ts || 0) - Number(a.last_ts || 0)) ||
+		       (Number(b.id || 0) - Number(a.id || 0));
+	});
+	var archive = Number(alertData.archive || 0);
+	var archiveMax = Number(alertData.archive_max || 0);
+	var stateFilter = host.alertFilterState || 'all';
+	var levelFilter = host.alertFilterLevel || 'all';
+	var kindFilter = host.alertFilterKind || 'all';
+	var queryFilter = String(host.alertFilterQuery || '').trim().toLowerCase();
+	var allActive = alertEvents.filter(function(ev) { return !Number(ev.state); });
+	var allAck = alertEvents.filter(function(ev) { return !!Number(ev.state); });
+	var filteredAlerts = alertEvents.filter(function(ev) {
+		var sev = Number(ev.severity) >= 2 ? 'critical' :
+			(Number(ev.severity) === 1 ? 'high' : 'low');
+		var kind = ev.kind === 'engine' ? 'engine' :
+			(ev.kind === 'admission' ? 'admission' : 'rule');
+		var st = Number(ev.state) ? 'ack' : 'active';
+
+		if (stateFilter !== 'all' && st !== stateFilter)
+			return false;
+		if (levelFilter !== 'all' && sev !== levelFilter)
+			return false;
+		if (kindFilter !== 'all' && kind !== kindFilter)
+			return false;
+		if (queryFilter) {
+			var hay = [ ev.source, ev.target, ev.message, ev.ack_actor ]
+				.join(' ').toLowerCase();
+
+			if (hay.indexOf(queryFilter) < 0)
+				return false;
+		}
+		return true;
+	});
+	var alertRowsHistory = filteredAlerts.map(function(ev) {
+		var sevKey = Number(ev.severity) >= 2 ? 'critical' :
+			(Number(ev.severity) === 1 ? 'high' : 'low');
+		var kindText = ev.kind === 'engine' ? '引擎健康' :
+			(ev.kind === 'admission' ? '准入事件' : '规则命中');
+		var stt = Number(ev.state) === 1;
+		var stNode = E('div', {}, [
+			E('span', { 'class': 'zac-risk ' + (stt ? 'is-info' : 'is-high') },
+				stt ? '已确认' : '活动'),
+			stt && ev.ack_ts ? E('div', { 'class': 'zac-cell-sub' },
+				(ev.ack_actor || '-') + ' · ' + ctx.fmtTime(ev.ack_ts)) : null
+		]);
+		var actionNode = stt ? E('span', { 'class': 'zac-muted' }, '-') :
+			(archive > 0 ? E('span', { 'class': 'zac-muted' }, '归档只读') :
+			 E('button', {
+				type: 'button', 'class': 'zac-btn is-ghost',
+				disabled: host._alertAcking ? 'disabled' : null,
+				title: '确认该告警事件',
+				click: function() { host.ackAlert(ev, false); }
+			}, host._alertAcking ? '处理中…' : '确认'));
+
+		return E('tr', { 'class': 'zac-row-risk-' + sevKey }, [
+			E('td', {}, E('span', { 'class': 'zac-risk ' + (RISK[sevKey] || RISK.info).cls },
+				(RISK[sevKey] || RISK.info).label)),
+			E('td', { 'class': 'is-dim' }, kindText),
+			E('td', { 'class': 'is-strong' }, ev.source || '-'),
+			E('td', { 'class': 'is-mono is-dim' }, ev.target || '-'),
+			E('td', { 'class': 'zac-log-msg' }, ev.message || '-'),
+			E('td', { 'class': 'is-num' }, '×' + ctx.fmtNum(ev.count || 1)),
+			E('td', { 'class': 'is-mono is-dim', title: ev.first_ts ? ctx.fmtTime(ev.first_ts) : '-' },
+				(ev.last_ts ? ctx.fmtTime(ev.last_ts) : '-') +
+				(ev.first_ts && ev.first_ts !== ev.last_ts ? ' 起' : '')),
+			E('td', {}, stNode),
+			E('td', {}, actionNode)
+		]);
+	});
+	var filterSelect = function(label, value, opts, cb) {
+		return E('label', { 'class': 'zac-filter zac-alert-filter' }, [
+			E('span', { 'class': 'zac-filter-label' }, label),
+			E('select', { change: function(e) { cb(e.target.value); } },
+				opts.map(function(o) {
+					return E('option', { value: o[0],
+						selected: String(value) === o[0] ? 'selected' : null }, o[1]);
+				}))
+		]);
+	};
+	var archiveOpts = [ [ '0', '当前告警' ] ];
+	for (var ai = 1; ai <= archiveMax; ai++)
+		archiveOpts.push([ String(ai), '归档 #' + ai ]);
+	var filterBar = E('div', { 'class': 'zac-alert-filters' }, [
+		filterSelect('状态', stateFilter, [
+			[ 'all', '全部' ], [ 'active', '活动' ], [ 'ack', '已确认' ]
+		], function(v) { host.alertFilterState = v; host.refreshDomOnly(); }),
+		filterSelect('等级', levelFilter, [
+			[ 'all', '全部' ], [ 'critical', '严重' ], [ 'high', '警告' ], [ 'low', '提示' ]
+		], function(v) { host.alertFilterLevel = v; host.refreshDomOnly(); }),
+		filterSelect('类型', kindFilter, [
+			[ 'all', '全部' ], [ 'rule', '规则命中' ],
+			[ 'admission', '准入事件' ], [ 'engine', '引擎健康' ]
+		], function(v) { host.alertFilterKind = v; host.refreshDomOnly(); }),
+		E('label', { 'class': 'zac-filter zac-alert-filter' }, [
+			E('span', { 'class': 'zac-filter-label' }, '搜索'),
+			E('input', {
+				type: 'search', maxlength: '64',
+				placeholder: '来源 / 目标 / 内容',
+				value: host.alertFilterQuery || '',
+				'input': function(e) {
+					host.alertFilterQuery = e.target.value;
+					host.refreshDomOnly();
+				}
+			})
+		]),
+		filterSelect('快照', String(archive), archiveOpts, function(v) {
+			host.alertArchive = Number(v) || 0;
+			host.refreshView(true);
+		}),
+		E('button', {
+			type: 'button', 'class': 'zac-btn',
+			disabled: host._exporting ? 'disabled' : null,
+			title: '导出当前告警历史为 JSONL',
+			click: function() { host.exportText('alerts', 'zte-audit-alerts.jsonl'); }
+		}, host._exporting === 'alerts' ? '导出中…' : '导出告警')
+	]);
+	var alertStatBar = E('div', { 'class': 'zac-alert-stats' }, [
+		E('span', { 'class': 'zac-alert-stat' }, '活动 ' + ctx.fmtNum(allActive.length)),
+		E('span', { 'class': 'zac-alert-stat' }, '已确认 ' + ctx.fmtNum(allAck.length)),
+		E('span', { 'class': 'zac-alert-stat' }, '严重 ' +
+			ctx.fmtNum(alertEvents.filter(function(e) { return Number(e.severity) >= 2; }).length)),
+		E('span', { 'class': 'zac-alert-stat' }, '筛选命中 ' + ctx.fmtNum(filteredAlerts.length)),
+		E('span', { 'class': 'zac-alert-stat' }, '完整性错误 ' +
+			ctx.fmtNum(alertData.integrity_errors || 0))
+	]);
+	var alertHistoryCard = card('告警历史与确认', {
+		icon: 'bell',
+		sub: (archive ? ('归档 #' + archive) : '当前快照') +
+			' · 活动 ' + ctx.fmtNum(allActive.length) + ' / 共 ' +
+			ctx.fmtNum(alertEvents.length) + ' 条 · 规则、准入与引擎健康事件' +
+			(Number(alertData.store_errors || 0) > 0 ? ' · 存储错误 ' +
+				ctx.fmtNum(alertData.store_errors) : ''),
+		cls: 'zac-span-2',
+		actions: (!archive && allActive.length > 0) ? [
+			E('button', {
+				type: 'button', 'class': 'zac-btn',
+				disabled: host._alertAcking ? 'disabled' : null,
+				title: '将全部活动告警标记为已确认',
+				click: function() { host.ackAlert(null, true); }
+			}, host._alertAcking ? '处理中…' : '全部确认')
+		] : null
+	}, [
+		filterBar,
+		alertStatBar,
+		table([
+			{ label: '等级' }, { label: '类型' }, { label: '来源' }, { label: '目标' },
+			{ label: '内容' }, { label: '次数', num: true }, { label: '最近发生' },
+			{ label: '状态' }, { label: '操作' }
+		], alertRowsHistory, { dense: true, scroll: true,
+			empty: '当前筛选条件下暂无告警事件；规则命中、准入变化与引擎异常会记录在此。' })
+	]);
+
+	var fleet = data.fleet || null;
+	var fleetCard = fleet ? card('集中接入遥测', {
+		icon: 'net',
+		sub: '设备 ' + (fleet.device_id || '-') +
+			(fleet.site_id ? ' · 站点 ' + fleet.site_id : '') + ' · 拉取式零监听'
+	}, [
+		E('div', { 'class': 'zac-fleet-tags' },
+			(fleet.capabilities || []).map(function(cap) {
+				return E('span', { 'class': 'zac-fleet-tag' }, cap);
+			})),
+		E('div', { 'class': 'zac-kv-grid' }, [
+			kv('Syslog 外发', fleet.syslog_enable ? '已开启' : '未开启'),
+			kv('Webhook 外发', fleet.webhook_enable ? '已开启' : '未开启'),
+			kv('接收端容灾', fleet.webhook_failover ? '主备双端' : '单端'),
+			kv('待重投队列', ctx.fmtNum(fleet.webhook_pending || 0)),
+			kv('完整性错误', ctx.fmtNum(fleet.integrity_errors || 0)),
+			kv('策略 / 归档', ctx.fmtNum(fleet.alert_policies || 0) + ' / ' +
+				ctx.fmtNum(fleet.alert_archives || 0))
+		])
+	]) : null;
 
 	var alertRows = alerts.map(function(a) {
 		return E('tr', { 'class': 'zac-row-risk-' + (a.level === 'error' ? 'critical' : (a.level === 'warn' ? 'high' : 'info')) }, [
@@ -1382,6 +1654,8 @@ function renderEvents(ctx, data) {
 
 	return E('div', { 'class': 'zac-grid' }, [
 		E('div', { 'class': 'zac-span-2' }, [ levelBand ]),
+		alertHistoryCard,
+		fleetCard,
 		alertCard,
 		admissionCard,
 		ruleEventCard,
@@ -1401,7 +1675,7 @@ function renderPolicy(ctx, data) {
 
 	var ruleRows = rules.map(function(r) {
 		return E('tr', { 'class': r.enabled ? '' : 'is-muted' }, [
-			E('td', {}, led(r.enabled ? 'ok' : 'off')),
+			E('td', {}, E('span', { 'class': 'zac-state-text' + (r.enabled ? '' : ' is-off') }, r.enabled ? '启用' : '停用')),
 			E('td', { 'class': 'is-strong' }, r.name || r.id || '-'),
 			E('td', {}, severityBadge(r.severity)),
 			E('td', { 'class': 'is-dim' }, r.field || '-'),
@@ -1439,6 +1713,7 @@ function renderPolicy(ctx, data) {
 		return E('button', {
 			type: 'button',
 			'class': 'zac-seg-btn' + (scope === s[0] ? ' is-active' : ''),
+			'aria-pressed': scope === s[0] ? 'true' : 'false',
 			click: function() {
 				if (host.logScope === s[0])
 					return;
@@ -1506,16 +1781,36 @@ function renderPolicy(ctx, data) {
 		E('div', { 'class': 'zac-btn-row' }, [
 			E('button', {
 				type: 'button', 'class': 'zac-btn',
+				'data-export-kind': 'records',
+				'data-base-label': '审计记录 JSONL',
+				disabled: host._exporting ? 'disabled' : null,
 				click: function() { host.exportText('records', 'zte-audit-records.jsonl'); }
-			}, '审计记录 JSONL'),
+			}, [ E('span', { 'data-role': 'btn-label' },
+				host._exporting === 'records' ? '导出中…' : '审计记录 JSONL') ]),
 			E('button', {
 				type: 'button', 'class': 'zac-btn',
+				'data-export-kind': 'logs',
+				'data-base-label': '审计日志 JSONL',
+				disabled: host._exporting ? 'disabled' : null,
 				click: function() { host.exportText('logs', 'zte-audit-logs.jsonl'); }
-			}, '审计日志 JSONL'),
+			}, [ E('span', { 'data-role': 'btn-label' },
+				host._exporting === 'logs' ? '导出中…' : '审计日志 JSONL') ]),
 			E('button', {
 				type: 'button', 'class': 'zac-btn',
+				'data-export-kind': 'metrics',
+				'data-base-label': 'Prometheus 指标',
+				disabled: host._exporting ? 'disabled' : null,
 				click: function() { host.exportMetrics(); }
-			}, 'Prometheus 指标')
+			}, [ E('span', { 'data-role': 'btn-label' },
+				host._exporting === 'metrics' ? '导出中…' : 'Prometheus 指标') ]),
+			E('button', {
+				type: 'button', 'class': 'zac-btn',
+				'data-export-kind': 'alerts',
+				'data-base-label': '告警历史 JSONL',
+				disabled: host._exporting ? 'disabled' : null,
+				click: function() { host.exportText('alerts', 'zte-audit-alerts.jsonl'); }
+			}, [ E('span', { 'data-role': 'btn-label' },
+				host._exporting === 'alerts' ? '导出中…' : '告警历史 JSONL') ])
 		]),
 		E('div', { 'class': 'zac-hint' }, '导出范围遵循当前命令条的筛选条件（终端 / 协议 / 动作 / 关键字 / 记录范围），单次导出上限 ' +
 			ctx.fmtNum(st_export_limit(ctx)) + ' 条。')
@@ -1716,7 +2011,6 @@ return baseclass.extend({
 	card: card,
 	table: table,
 	kv: kv,
-	led: led,
 	riskBadge: riskBadge,
 	severityBadge: severityBadge,
 	pctText: pctText,

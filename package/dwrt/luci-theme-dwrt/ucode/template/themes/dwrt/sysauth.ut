@@ -1,0 +1,60 @@
+{#
+ 改自 luci-theme-bootstrap
+ Copyright 2022 Jo-Philipp Wich <jo@mein.io>
+ Licensed to the public under the Apache License 2.0.
+-#}
+
+{% import { cursor } from 'uci'; -%}
+{% include('header', { blank_page: true }) %}
+{%
+	const board = ubus.call('system', 'board');
+	const zh = match(dispatcher.lang ?? '', /^zh/) != null;
+
+	/* 图片和文字来自 uci 的 luci.dwrt；文字没设置时用默认值，设为 - 则不显示；
+	   默认文字要与 view/dwrt/theme.js 一致 */
+	const conf = cursor().get_all('luci', 'dwrt') ?? {};
+	const photo = conf.login_bg;
+	const text = function(name, preset) {
+		const value = conf[name] ?? preset;
+		return value == '-' ? '' : entityencode(replace(`${value}`, '\\n', '\n'));
+	};
+	const tag = text('login_tag', 'Fiber · Router · Mesh');
+	const title = text('login_title', zh ? '家里的网络，从这里开始' : 'Your home network starts here');
+	const desc = text('login_desc', zh ? '光猫、路由和组网，都在这一台设备上管理。' : 'Manage fiber, routing and mesh on one device.');
+	const welcome = text('login_welcome', zh ? '欢迎回来' : 'Welcome back');
+	const hint = text('login_hint', _('Please enter your username and password.'));
+	const name = text('login_name', '-') || striptags(board?.hostname ?? 'Dwrt');
+%}
+
+<div class="dw-split">
+<section class="dw-hero">
+	{% if (match(photo ?? '', /^(https?:\/)?\//)): %}
+	<img class="dw-photo" src="{{ entityencode(photo, true) }}" alt="" referrerpolicy="no-referrer" onload="this.classList.add('dw-loaded')">
+	{% endif %}
+	<div class="dw-hero-name">{{ name }}</div>
+	<div class="dw-hero-text">
+		{% if (tag): %}<span class="dw-hero-tag">{{ tag }}</span>{% endif %}
+		{% if (title): %}<p class="dw-hero-title">{{ title }}</p>{% endif %}
+		{% if (desc): %}<p class="dw-hero-desc">{{ desc }}</p>{% endif %}
+	</div>
+</section>
+
+<main class="dw-login">
+	<form method="post">
+		<img src="{{ media }}/logo.svg" alt="" width="68" height="68">
+		{% if (welcome): %}<h1>{{ welcome }}</h1>{% endif %}
+		{% if (hint): %}<p class="dw-login-sub">{{ hint }}</p>{% endif %}
+
+		<label for="luci_username">{{ _('Username') }}</label>
+		<input name="luci_username" id="luci_username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" value="{{ entityencode(duser, true) }}">
+		<label for="luci_password">{{ _('Password') }}</label>
+		<input name="luci_password" id="luci_password" type="password" autocomplete="current-password" autofocus{{ fuser ? ' aria-invalid="true" aria-describedby="dw-error"' : '' }}>
+		{% if (fuser): %}
+		<p class="dw-error" id="dw-error" role="alert">{{ _('Invalid username and/or password! Please try again.') }}</p>
+		{% endif %}
+		<button type="submit" class="btn cbi-button-positive important">{{ _('Log in') }}</button>
+	</form>
+</main>
+</div>
+
+{% include('footer', { blank_page: true }) %}

@@ -1,0 +1,17 @@
+#!/bin/sh
+# 默认使用 Dwrt 主题。必须排在各主题自己的注册脚本和 99-zx279133-theme 之后。
+[ -d /www/luci-static/dwrt ] || exit 0
+
+# 保留配置升级后，清掉固件里已经没有的主题（如 Design）
+for t in $(uci -q show luci.themes | sed -n "s/^luci\.themes\.\([A-Za-z0-9_]*\)='\/luci-static\/.*/\1/p"); do
+	[ -d "/www$(uci -q get "luci.themes.$t")" ] || uci -q delete "luci.themes.$t"
+done
+
+# 只切换一次，之后用户自己选的主题在升级后保持不变；正在用的主题没了时再切回来
+cur="$(uci -q get luci.main.mediaurlbase)"
+if [ "$(uci -q get luci.main.dwrt_theme_init)" != 1 ] || [ ! -d "/www$cur" ]; then
+	uci -q set luci.main.mediaurlbase=/luci-static/dwrt
+	uci -q set luci.main.dwrt_theme_init=1
+fi
+uci -q commit luci
+exit 0

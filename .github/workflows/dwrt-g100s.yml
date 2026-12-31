@@ -1,0 +1,223 @@
+name: Dwrt G100S-17N3 512M
+
+'on':
+  workflow_call:
+    inputs:
+      source_ref:
+        type: string
+        required: true
+      sysupgrade:
+        type: boolean
+        required: true
+    outputs:
+      artifact:
+        value: ${{ jobs.build.outputs.artifact }}
+  workflow_dispatch:
+    inputs:
+      sysupgrade:
+        description: Also build experimental sysupgrade (512M NAND, 464 MiB UBI, compat 2.0 only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dwrt-g100s-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref != 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      SYSUPGRADE: ${{ inputs.sysupgrade }}
+    outputs:
+      artifact: ${{ steps.bundle.outputs.name }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_ref || github.sha }}
+          # The commit count is the OTA version, so the full history is needed.
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Record the checked-out revision
+        env:
+          EXPECTED: ${{ inputs.source_ref || github.sha }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED" ]]
+          echo "SOURCE_SHA=$EXPECTED" >> "$GITHUB_ENV"
+          # scripts/getver.sh takes DISTRIB_REVISION from this file; fwupdate compares it.
+          rev="r$(git rev-list --count HEAD)-$(git rev-parse --short=10 HEAD)"
+          echo "$rev" > version
+          echo "FW_REVISION=$rev" >> "$GITHUB_ENV"
+
+      - name: Prepare build host
+        run: |
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          fi
+          df -h .
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            asciidoc autoconf automake autopoint binutils bison build-essential bzip2 \
+            ccache clang cmake cpio curl device-tree-compiler file flex gawk gettext \
+            gcc-multilib g++-multilib git gperf help2man intltool libelf-dev libglib2.0-dev \
+            libgmp-dev libgnutls28-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev \
+            libreadline-dev libssl-dev libtool libyaml-dev libzstd-dev lld llvm \
+            ninja-build patch perl pkgconf python3 python3-dev python3-docutils python3-ply \
+            python3-pyelftools python3-setuptools re2c rsync scons squashfs-tools subversion \
+            swig texinfo u-boot-tools unzip wget xmlto xsltproc xxd xz-utils zlib1g-dev zstd
+
+      - name: Opt in to the existing G100S NAND sysupgrade recipe
+        if: env.SYSUPGRADE == 'true'
+        run: |
+          # Only change this runner's copy. Fail if the upstream profile changes.
+          python3 - <<'PY'
+          from pathlib import Path
+          board = Path('target/linux/zte/image/boards/community/zte_g100s-17n3.mk')
+          data = board.read_text()
+          for line in ('define Device/zte_g100s-17n3', '  $(Device/zte-xgpon-onu-nand-ubi)',
+                       '  DEVICE_COMPAT_VERSION := 2.0', '  KERNEL_SIZE := 15360k', '  IMAGES :='):
+              if data.splitlines().count(line) != 1:
+                  raise SystemExit(f'Unexpected G100S profile: {line}')
+          board.write_text(data.replace('  IMAGES :=\n', '  IMAGES := sysupgrade.bin\n'))
+          PY
+          git diff -- target/linux/zte/image/boards/community/zte_g100s-17n3.mk
+
+      - name: Install pinned feeds and select G100S-17N3
+        run: |
+          ./scripts/feeds update -a || ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          cat > .config <<'EOF'
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_zte_g100s-17n3=y
+          EOF
+          cat dwrt/g100s-17n3.config >> .config
+          mkdir -p files
+          cp -a dwrt/files/. files/
+          # App recognition rules. dwrt/files/etc/uci-defaults/95-dwrt-oaf installs them on first boot.
+          mkdir -p files/usr/share/dwrt
+          python3 package/zte/sqm-npu-policy/scripts/compile-oaf-db.py \
+            -i dwrt/oaf-rules.src -o files/usr/share/dwrt/oaf.db
+          test -s files/usr/share/dwrt/oaf.db
+          make defconfig
+          # defconfig silently drops unknown or unmet options, so compare the result.
+          bad=0
+          while IFS= read -r line; do
+            case "$line" in
+              CONFIG_*=*) grep -Fxq -- "$line" .config && continue ;;
+              '# CONFIG_'*' is not set')
+                opt="${line#\# }"
+                opt="${opt% is not set}"
+                grep -Eq "^${opt}=(y|m)$" .config || continue ;;
+              *) continue ;;
+            esac
+            echo "::error file=dwrt/g100s-17n3.config::Not applied: $line"
+            bad=1
+          done < dwrt/g100s-17n3.config
+          if [[ "$bad" != 0 ]]; then exit 1; fi
+          grep -Eq '^CONFIG_VERSION_DIST="[A-Za-z0-9-]+"$' .config
+          grep -Eq '^CONFIG_VERSION_NUMBER="[0-9]+\.[0-9]+\.[0-9]+"$' .config
+          # New Wi-Fi networks start disabled and carry the firmware name: there is no
+          # password on first boot. Changed at the generator, so they are never on air.
+          dist=$(sed -n 's/^CONFIG_VERSION_DIST="\(.*\)"$/\1/p' .config)
+          wifi=package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc
+          [[ $(grep -Fc 'let default_ssid = `ZWRT-' "$wifi") == 1 && $(grep -Fxc "set \${si}.disabled='0'" "$wifi") == 1 ]] || {
+            echo "::error file=$wifi::Wi-Fi defaults changed upstream"
+            exit 1
+          }
+          sed -i -e "s/let default_ssid = \`ZWRT-/let default_ssid = \`$dist-/" \
+                 -e "s/^\(set \\\${si}\.disabled=\)'0'\$/\1'1'/" "$wifi"
+          git diff -- "$wifi"
+          [[ $(git diff --numstat -- "$wifi" | cut -f1) == 2 ]]
+          grep -Fx 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_g100s-17n3=y' .config
+          grep -Fx 'CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config
+          grep -Fx 'CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE=y' .config
+          grep -Fx 'CONFIG_TARGET_ROOTFS_SQUASHFS=y' .config
+          grep -Fx 'CONFIG_PACKAGE_zte-pon-tools=y' .config
+
+      - name: Download sources
+        run: make -j"$(nproc)" download || make -j1 download V=s
+
+      - name: Compile firmware
+        run: make -j"$(nproc)" || make -j1 V=s
+
+      - name: Check FIT and embedded device tree
+        run: |
+          dest="$GITHUB_WORKSPACE/output"
+          mkdir -p "$dest"
+          cp .config "$dest/build.config"
+          echo "$SOURCE_SHA" > "$dest/revision.txt"
+          cd bin/targets/zte/zx279133
+          image=( *g100s-17n3-initramfs.itb )
+          [[ ${#image[@]} -eq 1 && -s "${image[0]}" ]]
+          fit="${image[0]}"
+          dumpimage -l "$fit" | tee "$dest/fit.txt"
+          conf=$(fdtget "$fit" /configurations default)
+          fdt=$(fdtget "$fit" "/configurations/$conf" fdt)
+          fdtget -t bu "$fit" "/images/$fdt" data | \
+            python3 -c 'import sys; sys.stdout.buffer.write(bytes(map(int, sys.stdin.read().split())))' > "$RUNNER_TEMP/board.dtb"
+          fdtget "$RUNNER_TEMP/board.dtb" / compatible | tr ' ' '\n' | grep -Fx 'zte,g100s-17n3'
+          cp "$fit" "$dest/"
+          for file in *.manifest *.buildinfo; do
+            if [[ -f "$file" ]]; then cp "$file" "$dest/"; fi
+          done
+
+      - name: Check sysupgrade metadata, raw kernel and SquashFS
+        if: env.SYSUPGRADE == 'true'
+        run: |
+          dest="$GITHUB_WORKSPACE/output"
+          cd bin/targets/zte/zx279133
+          files=( *-zte_g100s-17n3-squashfs-sysupgrade.bin )
+          [[ ${#files[@]} -eq 1 && -s "${files[0]}" ]]
+          bin="${files[0]}"
+          "$GITHUB_WORKSPACE/staging_dir/host/bin/fwtool" -i "$dest/metadata.json" "$bin"
+          jq -e --arg rev "$FW_REVISION" '.version.revision == $rev and .compat_version == "2.0" and .version.target == "zte/zx279133"
+                 and .version.board == "zte_g100s-17n3"
+                 and (.new_supported_devices | index("zte,g100s-17n3") != null)
+                 and (.new_supported_devices - ["zte,g100s-17n3","zte,zxen-g100s-17n3"] == [])' "$dest/metadata.json"
+          board=sysupgrade-zte_g100s-17n3
+          [[ "$(tar -xOf "$bin" "$board/CONTROL")" == "BOARD=zte_g100s-17n3" ]]
+          kernel="$RUNNER_TEMP/kernel.itb"
+          tar -xOf "$bin" "$board/kernel" > "$kernel"
+          tar -xOf "$bin" "$board/root" > "$RUNNER_TEMP/root.squashfs"
+          [[ -s "$kernel" && $(stat -c %s "$kernel") -le 15728640 ]]
+          unsquashfs -s "$RUNNER_TEMP/root.squashfs"
+          dumpimage -l "$kernel" | tee "$dest/sysupgrade-fit.txt"
+          [[ "$(fdtget "$kernel" /configurations default)" == config-1 ]]
+          fdt=$(fdtget "$kernel" /configurations/config-1 fdt)
+          fdtget "$kernel" /configurations/config-1 kernel
+          if fdtget "$kernel" /configurations/config-1 ramdisk 2>/dev/null; then exit 1; fi
+          fdtget -t bu "$kernel" "/images/$fdt" data | \
+            python3 -c 'import sys; sys.stdout.buffer.write(bytes(map(int, sys.stdin.read().split())))' | cmp - "$RUNNER_TEMP/board.dtb"
+          # fwupdate recognises a release by the board name and the revision at the end of the image name.
+          ver=$(sed -n 's/^CONFIG_VERSION_NUMBER="\(.*\)"$/\1/p' "$GITHUB_WORKSPACE/.config")
+          cp "$bin" "$dest/dwrt-$ver-zte_g100s-17n3-$FW_REVISION.bin"
+          echo 'Experimental sysupgrade for 464 MiB UBI only. Not boot-tested on hardware.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify checksums
+        run: |
+          cd output
+          sha256sum * > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          echo 'The .itb is for RAM boot only. Never upload it as a sysupgrade.' >> "$GITHUB_STEP_SUMMARY"
+          grep -E '\.(itb|bin)$' SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Name the firmware bundle
+        id: bundle
+        run: |
+          echo "name=Dwrt-G100S-17N3-512M-${{ env.SYSUPGRADE == 'true' && 'experimental' || 'initramfs' }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.bundle.outputs.name }}
+          path: output/
+          if-no-files-found: error
+          retention-days: 14

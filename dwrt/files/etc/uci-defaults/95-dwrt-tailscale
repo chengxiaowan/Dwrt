@@ -1,0 +1,24 @@
+#!/bin/sh
+# 放行 Tailscale 的 UDP 端口：对方网络每次换出口端口时，不放行就打不通，只能走中转。
+# 只加一次，之后用户停用或删除规则，升级后保持不变。
+[ -x /usr/sbin/tailscaled ] || exit 0
+[ "$(uci -q get dwrt_center.tailscale.rule)" = 1 ] && exit 0
+
+if ! uci -q get firewall.allow_tailscale >/dev/null; then
+	port="$(uci -q get tailscale.settings.port)"
+	uci -q batch <<-EOF
+		set firewall.allow_tailscale=rule
+		set firewall.allow_tailscale.name='Allow-Tailscale'
+		set firewall.allow_tailscale.src='wan'
+		set firewall.allow_tailscale.proto='udp'
+		set firewall.allow_tailscale.dest_port='${port:-41641}'
+		set firewall.allow_tailscale.target='ACCEPT'
+	EOF
+	uci -q commit firewall
+fi
+
+[ -f /etc/config/dwrt_center ] || touch /etc/config/dwrt_center
+uci -q set dwrt_center.tailscale=tailscale
+uci -q set dwrt_center.tailscale.rule=1
+uci -q commit dwrt_center
+exit 0

@@ -1,0 +1,13 @@
+{
+	"admin/network/center": {
+		"title": "网络中心",
+		"order": 11,
+		"action": {
+			"type": "view",
+			"path": "dwrt/network-center"
+		},
+		"depends": {
+			"acl": [ "dwrt-network-center" ]
+		}
+	}
+}

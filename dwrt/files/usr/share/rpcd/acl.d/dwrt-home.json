@@ -1,0 +1,24 @@
+{
+	"dwrt-home": {
+		"description": "Dwrt overview: internet, router health, ports, fiber, remote access, devices and apps",
+		"read": {
+			"cgi-io": [ "exec" ],
+			"file": {
+				"/usr/sbin/sqm-npu-ctl mac-snap": [ "exec" ],
+				"/usr/sbin/sqm-npu-ctl connections": [ "exec" ],
+				"/tmp/run/sqm-npu-apps.json": [ "read" ]
+			},
+			"ubus": {
+				"system": [ "board", "info" ],
+				"luci": [ "getCPUUsage", "getTempInfo" ],
+				"luci-rpc": [ "getNetworkDevices" ],
+				"luci.fwupdate": [ "status" ],
+				"luci.zte-pon": [ "status_json" ],
+				"network.device": [ "status" ],
+				"network.interface": [ "dump" ],
+				"tailscale": [ "get_status" ]
+			},
+			"uci": [ "sqm-npu", "dwrt_center" ]
+		}
+	}
+}

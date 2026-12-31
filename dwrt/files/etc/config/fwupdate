@@ -1,0 +1,8 @@
+config fwupdate 'main'
+	option auto_check '1'
+	option repo 'chengxiaowan/Dwrt'
+	# 固件下载镜像，结尾的 / 不能省略；失效时可换成 'https://ghproxy.net/'，留空则直连。
+	# 只用于下载固件，检查更新和 SHA-256 始终直接取自 GitHub。
+	option mirror 'https://gh-proxy.com/'
+	# curl 使用的 HTTP 代理，例如 'http://192.168.5.2:7890'
+	#option proxy ''

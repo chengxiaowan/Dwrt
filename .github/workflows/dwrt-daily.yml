@@ -1,21 +1,19 @@
 name: Dwrt sync and release
 
 'on':
-  # Merges into next are built and released as they are, without syncing upstream.
-  # The sync below pushes with GITHUB_TOKEN, which never triggers this.
+  # Merges into next are built and released as they are.
+  # Upstream sync is paused: ZWRT replaced next with an unrelated master on
+  # 2026-12-30, so there is no weekly schedule either. See UPSTREAM below.
   push:
     branches:
       - next
     paths-ignore:
       - '**.md'
       - 'docs/**'
-  schedule:
-    # Tuesday 19:00 UTC = Wednesday 03:00 in Asia/Shanghai.
-    - cron: '0 19 * * 2'
   workflow_dispatch:
     inputs:
       check_only:
-        description: Preview the merge and release decision without pushing, building or publishing
+        description: Preview the release decision without building or publishing
         type: boolean
         default: true
 
@@ -31,8 +29,6 @@ jobs:
     if: github.repository == 'chengxiaowan/Dwrt' && github.ref == 'refs/heads/next'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    permissions:
-      contents: write
     outputs:
       source: ${{ steps.sync.outputs.source }}
       upstream: ${{ steps.sync.outputs.upstream }}
@@ -45,35 +41,19 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - name: Merge upstream next and check for an existing release
+      - name: Check for an existing release
         id: sync
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          # The last ZWRT commit merged into next, linked from the release notes.
+          UPSTREAM: 0202a35d5051ee2ded629551ddfcebefeb9e7df8
           PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.check_only }}
         run: |
           set -euo pipefail
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git fetch --no-tags https://github.com/fxfall/ZWRT.git refs/heads/next
-          upstream=$(git rev-parse FETCH_HEAD)
-          base=$(git rev-parse HEAD)
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            # The newest upstream commit that is already merged.
-            upstream=$(git merge-base "$upstream" HEAD)
-          fi
-          echo "Upstream: $upstream | Dwrt: $base | Preview: $PREVIEW"
-          if ! git merge-base --is-ancestor "$upstream" HEAD; then
-            git merge --no-ff --no-commit "$upstream" || {
-              echo "::error::Cannot safely merge upstream. Resolve the conflict on next before retrying."
-              exit 1
-            }
-            # Retain Dwrt's own workflows. Never import new privileged jobs.
-            git restore --source=HEAD --staged --worktree -- .github/workflows
-            git commit -m "sync: fxfall/ZWRT next at ${upstream:0:12}"
-            if [[ "$PREVIEW" != true ]]; then
-              git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/next
-            fi
+          if ! git merge-base --is-ancestor "$UPSTREAM" HEAD; then
+            echo "::error::UPSTREAM is not part of next. Update it to the last merged ZWRT commit."
+            exit 1
           fi
           source=$(git rev-parse HEAD)
           tag="dwrt-g100s-${source:0:12}"
@@ -81,12 +61,11 @@ jobs:
             --jq ".[] | select(.tag_name == \"$tag\" and .draft == false) | .tag_name")
           publish=false
           if [[ -z "$published" && "$PREVIEW" != true ]]; then publish=true; fi
-          printf 'source=%s\nupstream=%s\npublish=%s\n' "$source" "$upstream" "$publish" >> "$GITHUB_OUTPUT"
+          printf 'source=%s\nupstream=%s\npublish=%s\n' "$source" "$UPSTREAM" "$publish" >> "$GITHUB_OUTPUT"
           {
             echo "### G100S-17N3 512M"
-            echo "Upstream: [${upstream:0:12}](https://github.com/fxfall/ZWRT/commit/$upstream)"
+            echo "Upstream (sync paused): [${UPSTREAM:0:12}](https://github.com/fxfall/ZWRT/commit/$UPSTREAM)"
             echo " | Candidate: $tag | Preview: $PREVIEW | Already published: ${published:-no}"
-            git log -10 --no-merges --format='    %h %s' "$base..$upstream"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: List the changes since the last release
         id: changelog

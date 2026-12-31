@@ -3,7 +3,7 @@ name: ZWRT Patch & Board Gate
 on:
   push:
     branches:
-      - master
+      - next
     paths:
       - 'feeds.conf.default'
       - 'target/linux/zte/**'
@@ -23,7 +23,7 @@ on:
       - '.github/workflows/zwrt-ci-gate.yml'
   pull_request:
     branches:
-      - master
+      - next
   workflow_dispatch:
 
 permissions:
@@ -289,28 +289,6 @@ jobs:
                   if "TOPDIR)/.." in mk_txt or "npu-sdk" in mk_txt:
                       fails.append(f"External out-of-tree SDK reference found in {mk_rel}")
 
-          # 3c. Strict clean-room comment check on newly added PR diff lines
-          if os.environ.get("EVENT_NAME") == "pull_request" and os.environ.get("BASE_SHA"):
-              pr_diff = subprocess.run(
-                  ["git", "diff", "-U0", f"{os.environ['BASE_SHA']}...{os.environ['HEAD_SHA']}"],
-                  text=True, capture_output=True, check=False,
-              ).stdout
-              cur_diff_file = ""
-              pr_oem_hits = 0
-              for dln in pr_diff.splitlines():
-                  if dln.startswith("+++ b/"):
-                      cur_diff_file = dln[6:].strip()
-                  elif dln.startswith("+") and not dln.startswith("+++"):
-                      if not cur_diff_file or cur_diff_file.startswith(".github/workflows/"):
-                          continue
-                      if Path(cur_diff_file).name.upper().startswith("LICENSE") or cur_diff_file.endswith(".po"):
-                          continue
-                      if OEM_COMMENT_RE.search(dln[1:]):
-                          pr_oem_hits += 1
-                          if pr_oem_hits <= 5:
-                              fails.append(
-                                  f"Clean-room comment violation in PR diff `{cur_diff_file}`: forbidden OEM/vendor wording in added line"
-                              )
           oks.append("Open-source cleanliness, comment compliance, self-contained NNP Makefiles & target FEATURES checks passed")
 
           # 4. Device profile & DTS cross-validation

@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Dwrt 是 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的下游 fork。ZWRT 基于 ImmortalWrt `openwrt-25.12`（Linux 7.3），面向中兴 ZX279133 / ZX279132 / ZX279131 / ZX279128S 路由器和 10G 光猫。主线分支是 `next`。
 
-- `.github/workflows/dwrt-daily.yml` 在推送到 `next` 时构建并发布 G100S-17N3 固件（正式版，标为 Latest）；只改文档时不触发。**上游同步已暂停**：ZWRT 在 2026-12-30 删除了 `next`，改用历史不相连的 `master`（NNP 架构），直接合并有数百处冲突。最后合并的上游提交是 `0202a35d5051`，写在该 workflow 的 `UPSTREAM` 中，手动合并新的上游提交后要同步更新。改动上游已有文件时仍要尽量小。
+- `.github/workflows/dwrt-daily.yml` 在推送到 `next` 时构建并发布 G100S-17N3 固件（正式版，标为 Latest）；只改文档时不触发。**上游同步是手动的**：上游主线是 `master`（2026-12-30 重建，NNP 架构）。最后合并的上游提交写在该 workflow 的 `UPSTREAM` 中，合并新的上游提交后要同步更新；合并前先确认它仍在上游历史里。始终保留本仓库自己的 `.github/`。改动上游已有文件时要尽量小。
 - `dwrt-g100s.yml` 在 runner 里临时把 `zte_g100s-17n3.mk` 的 `IMAGES :=` 改成 `sysupgrade.bin`，并逐行校验该 profile 的几个字段。仓库里的 `.mk` 仍是仅内存版；修改这个文件时要同步检查该 workflow。
 
 - `dwrt/` 是本仓库自己的定制：`g100s-17n3.config` 设置固件名称和额外软件包，`files/` 覆盖到固件根文件系统。两者都由 `dwrt-g100s.yml` 使用，配置中未生效的行会让编译失败。不要改名为 `configs/`，CI 门禁会拒绝。
@@ -33,7 +33,7 @@ make download -j$(nproc)
 make -j$(nproc)          # 失败后用 make -j1 V=s 定位
 ```
 
-- ZX279132 机型也使用 `zte/zx279133` 子目标。另外两个目标的前缀是 `CONFIG_TARGET_zx279131_generic_DEVICE_*` 和 `CONFIG_TARGET_zx279128_generic_DEVICE_*`。
+- ZX279132 机型使用 `zte/zx279132` 子目标。另外两个目标的前缀是 `CONFIG_TARGET_zx279131_generic_DEVICE_*` 和 `CONFIG_TARGET_zx279128_generic_DEVICE_*`。
 - 产物在 `bin/targets/<target>/<subtarget>/`。`IMAGES :=` 的机型只产出 initramfs，这是有意设计。
 - SR7420 的 `sysupgrade.bin` 需要通过 `SR7420_UBOOT_BIN=` 和 `SR7420_HEADER_BIN=` 传入仓库外的文件，缺少时会跳过该产物。
 
@@ -77,23 +77,21 @@ make -C package/fxfall/zmesh-agent/zmesh-agent -f Makefile.standalone test
 
 | 目标 | SoC | 数据面 |
 | :--- | :--- | :--- |
-| `target/linux/zte` | ZX279133（双核 A53）、ZX279132（四核 A53） | NPU / PPU 微码 |
+| `target/linux/zte` | ZX279133（双核 A53）、ZX279132（四核 A53） | NPU（NNP 驱动 + 预编译微码） |
 | `target/linux/zx279131` | ZX279131（arm64） | 独立 PP/SW，TC flower 卸载，无 NPU |
 | `target/linux/zx279128` | ZX279128S（ARMv7 A9） | 独立 PPE，TC flower 卸载 |
 
 三个目标各有自己的 `patches-7.3/`，部分补丁同名：有的内容相同，有的已经分化（如 `100-clk`、`120-gpio`）。修复公共外设驱动时要逐个目标核对，不能直接覆盖。
 
-### 硬件转发（zte 目标）
+### 硬件转发（zte 目标，NNP）
 
-流量卸载分三层，排查时按层定位：
+流量走三级路径：L1 NPU 直通 → L2 内核软件 flowtable 兜底 → L3 CPU。
 
-1. **L1 `nf_flow_table`**：内核 flowtable 补丁，主要是 `3xx-netfilter-*`。
-2. **L2 `fnoffload.ko`**（`380-net-zx279133-fnoffload.patch`）：把流规则翻译成 NPU 表项。
-3. **L3 `npu.ko`**：驱动 NPU 硬件表，并加载 PPU 微码（`zx279133-np.c`、`zx279133.h`）。
-
-驱动源码**以补丁形式存在**于 `patches-7.3/`，不在 `files/` 中；`files/` 只放设备树。要读完整源码，先执行 `make target/linux/prepare`，再看 `build_dir`。内核模块包定义在 `package/kernel/linux/modules/zte.mk`。
-
-微码按 `zfp-*` 模块划分 PPU 指令槽，分区和占用台账在 `docs/architecture/zfp-v4-acceleration.md`。
+- **`package/kernel/nnp`**：统一驱动 `nnp.ko`（`kmod-nnp`，GPL-2.0），覆盖有线、PON、SQM 和流表。源码是普通文件，不再以内核补丁形式存在。用户态接口是 `/dev/nnp`，定义在 `zte/nnp_uapi.h`。
+- **`package/firmware/zte`**：预编译微码 `nnp.bin`、`nnp-eth.bin`（`nnp-firmware`）。微码源码和工具链不公开；许可只允许非商用、原样再分发，且要附带 `LICENSE.nnp-firmware`。
+- **`package/kernel/zte-nnp-wed`**：mt76 无线硬件卸载，预留内存由设备树的 `woe_ddr_reserved` 描述。
+- **`package/utils/nnp-ctl`**：诊断工具；自检用 `zwrt-ppu-selftest` 和 `nnp_direct_ft_selftest.sh`。
+- `patches-7.3/` 中仍有内核 flowtable（`3xx-netfilter-*`）和外设驱动的补丁。
 
 ### 机型定义
 
@@ -120,7 +118,7 @@ make -C package/fxfall/zmesh-agent/zmesh-agent -f Makefile.standalone test
 - **`SUPPORTED_DEVICES`** 只写单板 compatible，不写 `zte,zx279133` 这类 SoC 级名称，防止跨机型误刷。
 - **ZX279132**：原厂 U-Boot 按 64 位读取 FIT 地址，镜像要用 `fit-64bit`。
 - **USB**：没有 USB 口的机型要显式禁用 `&usb2`、`&usb3`，否则会占用 PPU 指令槽。
-- **微码**：新增或移动指令槽要依次完成登记（更新台账文档）、注册（`static_assert`，先写跳板体再改 Hook）、销毁（先还原 Hook，排空后刷回 `IDLE`）。
+- **微码**：不修改预编译微码。外挂指令槽通过 `nnp_ext_api.h` 动态申请，规范见 `new-device-and-pr-guide.md` 第四节。
 - **驱动通用性**：C 代码中不得按具体机型 compatible 特判，用设备树属性表达差异。
 - **软件包**：不得跨包复制源码；常驻守护和热路径工具不得链接 `libm`；硬件专属包不设 `DEFAULT:=y`；`target/linux/zte` 的 `FEATURES` 不加 `ubifs`。
 - **不提交**：`.config`、`*.defconfig`、`configs/`、编译产物、闭源 `.ko`，以及未脱敏的 SN、LOID、MAC。

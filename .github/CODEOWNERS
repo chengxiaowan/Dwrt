@@ -1,4 +1,0 @@
-# Default owner for all files in fxfall/ZWRT.
-# Paired with GitHub Ruleset "Require PR & CI for master" (require_code_owner_review: true)
-# so external PRs cannot modify repository files without maintainer review.
-* @fxfall

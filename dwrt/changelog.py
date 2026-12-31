@@ -29,8 +29,9 @@ RULES = [(re.compile(pattern), group) for pattern, group in [
     (r'g100s?-(17n3|thermal)', DEVICE),
     (r'^target/linux/zte/(files/.*/dts/.*\.dts$|image/boards/|image/sr|sr\d)', OTHER),
     (r'^target/linux/zte/.*[-_]pon[-_.]|^package/zte/(zte-pon-tools|luci-app-zte-pon)/', PON),
-    (r'^target/linux/(zte|generic)/|^package/kernel/linux/|^package/zte/(npu-qos|zx-sec-ctl)/', DRIVER),
-    (r'^package/kernel/(mt76|mac80211)/|^package/network/services/hostapd/'
+    (r'^target/linux/(zte|generic)/|^package/kernel/(linux|nnp)/|^package/firmware/zte/'
+     r'|^package/utils/nnp-ctl/|^package/zte/(npu-qos|zx-sec-ctl)/', DRIVER),
+    (r'^package/kernel/(mt76|mac80211|zte-nnp-wed)/|^package/network/services/hostapd/'
      r'|^package/network/config/wifi-scripts/|^package/zte/zte-wlan-caldata/', WIFI),
     (r'^package/zte/(zte-core|zte-audit|luci-app-zte-audit|sqm-npu-policy|luci-app-zte-sqm'
      r'|zte-fttrd|luci-app-zte-fttr)/', SYSTEM),

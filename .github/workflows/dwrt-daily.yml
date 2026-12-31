@@ -47,7 +47,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           # The last ZWRT commit merged into next, linked from the release notes.
-          UPSTREAM: 0202a35d5051ee2ded629551ddfcebefeb9e7df8
+          UPSTREAM: cd3c1afae15d73504d48dd19ca2ae8ddf6ff5c13
           PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.check_only }}
         run: |
           set -euo pipefail

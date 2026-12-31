@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Dwrt 是 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的下游 fork。ZWRT 基于 ImmortalWrt `openwrt-25.12`（Linux 7.3），面向中兴 ZX279133 / ZX279132 / ZX279131 / ZX279128S 路由器和 10G 光猫。主线分支是 `next`。
 
-- `.github/workflows/dwrt-daily.yml` 每周三 03:00（北京时间）把上游 `next` 合并进来，但**始终保留本仓库自己的 `.github/workflows/`**，然后构建并发布 G100S-17N3 固件（正式版，标为 Latest）。合并到 `next` 的推送也会触发它，此时不合并上游，只构建并发布；只改文档时不触发。合并冲突会让同步失败，所以改动上游已有文件时要尽量小。
+- `.github/workflows/dwrt-daily.yml` 在推送到 `next` 时构建并发布 G100S-17N3 固件（正式版，标为 Latest）；只改文档时不触发。**上游同步已暂停**：ZWRT 在 2026-12-30 删除了 `next`，改用历史不相连的 `master`（NNP 架构），直接合并有数百处冲突。最后合并的上游提交是 `0202a35d5051`，写在该 workflow 的 `UPSTREAM` 中，手动合并新的上游提交后要同步更新。改动上游已有文件时仍要尽量小。
 - `dwrt-g100s.yml` 在 runner 里临时把 `zte_g100s-17n3.mk` 的 `IMAGES :=` 改成 `sysupgrade.bin`，并逐行校验该 profile 的几个字段。仓库里的 `.mk` 仍是仅内存版；修改这个文件时要同步检查该 workflow。
 
 - `dwrt/` 是本仓库自己的定制：`g100s-17n3.config` 设置固件名称和额外软件包，`files/` 覆盖到固件根文件系统。两者都由 `dwrt-g100s.yml` 使用，配置中未生效的行会让编译失败。不要改名为 `configs/`，CI 门禁会拒绝。
